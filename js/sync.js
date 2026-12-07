@@ -75,6 +75,7 @@ export async function sincronizar({ completo = false } = {}) {
     ponerEstado('sincronizando');
     try {
       const gh = cliente();
+      await verificarRepo(gh);
       if (completo) await comprobarContenido(gh);
       const semanas = new Set(D.semanasSucias());
       const ref = D.getPlanActual();
@@ -108,6 +109,19 @@ export async function sincronizar({ completo = false } = {}) {
       programada();
     }
   }
+}
+
+// Antes de la primera sincronización con una configuración, compruebo que el repo existe y el token llega:
+// si no, un 404 de un archivo parecería «archivo aún no creado» y la app diría «Sincronizado» sin subir nada.
+let verificado = null;
+const claveConfig = () => { const c = D.cfg(); return `${c.apiBase}|${c.owner}|${c.repo}|${c.token}`; };
+export function olvidarVerificacion() {
+  verificado = null;
+}
+async function verificarRepo(gh) {
+  if (verificado === claveConfig()) return;
+  await gh.probar();
+  verificado = claveConfig();
 }
 
 /** Baja, fusiona y sube los registros de una semana. Nunca pierde un registro. */
@@ -200,6 +214,7 @@ export async function sincronizarHistorico({ forzar = false } = {}) {
   if (!D.hayToken() || !navigator.onLine || (historicoHecho && !forzar)) return false;
   try {
     const gh = cliente();
+    await verificarRepo(gh);
     const [planes, registros] = await Promise.all([gh.listar('planes'), gh.listar('registros')]);
     let cambios = false;
     for (const f of planes) {
@@ -243,6 +258,7 @@ export async function probarConexion(c) {
 /** Escribe un archivo de texto en el repo de datos (resúmenes, planes importados…). */
 export async function subirArchivo(ruta, texto, mensajeCommit) {
   const gh = cliente();
+  await verificarRepo(gh);
   for (let intento = 1; intento <= REINTENTOS; intento++) {
     const actual = await gh.leer(ruta);
     if (actual && actual.texto === texto) return;

@@ -2,7 +2,7 @@
 // Servidor de desarrollo sin dependencias: sirve la app y, opcionalmente, una imitación
 // de la API de contents de GitHub para probar la sincronización sin tocar el repo real.
 //
-//   node scripts/servidor-dev.mjs [--puerto 8080] [--mock <carpeta-de-datos>] [--token <token-de-prueba>] [--retraso <ms>]
+//   node scripts/servidor-dev.mjs [--puerto 8080] [--mock <carpeta-de-datos>] [--token <token-de-prueba>] [--usuario prueba] [--retraso <ms>]
 //
 // Con --mock, la API falsa queda en http://localhost:<puerto>/mock-github y guarda los
 // archivos en <carpeta-de-datos>. En la app: Ajustes → apiBase se configura desde la consola:
@@ -23,6 +23,7 @@ const arg = (n, def) => {
 const PUERTO = Number(arg('--puerto', 8080));
 const MOCK = arg('--mock', null) ? resolve(arg('--mock')) : null;
 const TOKEN = arg('--token', 'token-de-prueba');
+const DUENO = arg('--usuario', 'prueba'); // como en GitHub: otro usuario o repo → 404
 const RETRASO = Number(arg('--retraso', 0)); // ms antes de procesar cada PUT (para provocar conflictos)
 
 const TIPOS = {
@@ -43,6 +44,7 @@ async function mockGitHub(req, res, ruta) {
   const m = /^\/repos\/([^/]+)\/([^/]+)(?:\/contents\/(.*))?$/.exec(ruta);
   if (!m) return json(res, 404, { message: 'Not Found' });
   const [, owner, repo, rel] = m;
+  if (owner !== DUENO || repo !== 'entreno-datos') return json(res, 404, { message: 'Not Found' });
   if (rel === undefined) return json(res, 200, { full_name: `${owner}/${repo}`, private: true });
   const relDec = decodeURIComponent(rel);
   const archivo = resolve(MOCK, relDec);

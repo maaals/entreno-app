@@ -56,7 +56,15 @@ function seccionGitHub() {
   pintarEstado(S.getEstado());
   quitar.push(escuchar('sync-estado', pintarEstado));
 
-  const leer = () => ({ owner: owner.value.trim(), repo: repo.value.trim(), token: token.value.trim(), apiBase: D.cfg().apiBase });
+  const leer = () => {
+    // Usuario: solo el nombre (si se pega «usuario/repo» o la URL de GitHub, me quedo con el usuario)
+    const partes = owner.value.trim().replace(/^https?:\/\/(www\.)?github\.com\//i, '').split('/').filter(Boolean);
+    if (partes.length > 1) {
+      owner.value = partes[0];
+      if (!repo.value.trim()) repo.value = partes[1];
+    }
+    return { owner: (partes[0] || '').trim(), repo: repo.value.trim().replace(/\.git$/, ''), token: token.value.trim(), apiBase: D.cfg().apiBase };
+  };
 
   const probar = async () => {
     const c2 = leer();
@@ -77,7 +85,22 @@ function seccionGitHub() {
 
   const guardar = async () => {
     const c2 = leer();
+    if (c2.owner && c2.repo && c2.token) {
+      // Compruebo antes de guardar: así nunca queda una configuración que «parece» sincronizar sin hacerlo.
+      resultado.replaceChildren(h('p', null, 'Comprobando…'));
+      try {
+        const r = await S.probarConexion(c2);
+        resultado.replaceChildren(h('p', { class: 'ok-campo' }, `✓ Conexión correcta con ${r.nombre}${r.privado ? ' (privado)' : ' ⚠ ¡el repo es PÚBLICO!'}`));
+      } catch (e) {
+        if (e.tipo !== 'red') {
+          resultado.replaceChildren(h('p', { class: 'error-campo' }, `✕ ${e.message} No he guardado los cambios.`));
+          return;
+        }
+        resultado.replaceChildren(h('p', null, 'Sin conexión: lo guardo y lo compruebo cuando vuelva la conexión.'));
+      }
+    }
     await D.guardarConfig(c2);
+    S.olvidarVerificacion();
     toast('Configuración guardada', 'ok');
     if (D.hayToken()) {
       const ok = await S.sincronizar({ completo: true });
