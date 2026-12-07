@@ -1,0 +1,9 @@
+{
+  "name": "entreno-app",
+  "private": true,
+  "type": "module",
+  "description": "PWA de entrenamiento. Sin paso de compilación.",
+  "scripts": {
+    "validar": "node scripts/validar-plan.mjs"
+  }
+}
