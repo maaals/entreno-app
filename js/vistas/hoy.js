@@ -3,7 +3,7 @@ import * as D from '../datos.js';
 import {
   h, hoyISO, fmtFechaLarga, fmtFechaCorta, claveDia, sumarDias, diasEntre, fmtNum, parseNum, aFecha, fmtDiaMes,
 } from '../util.js';
-import { ids, sesionPorId, semanaDeFecha, DIAS } from '../plan.js';
+import { ids, sesionPorId, semanaDeFecha, DIAS, calendarioEfectivo } from '../plan.js';
 import { plegable, pedirMotivo, dialogo, confirmar, toast, alertaSalud } from '../ui.js';
 import { bloqueEjercicios } from './fuerza.js';
 import { bloqueCarrera, hayTemporizadorEnMarcha } from './carrera.js';
@@ -97,8 +97,10 @@ function tiraDias(fecha, plan, semana, actual) {
   );
 }
 
-/** Sesión asignada a una fecha: la elegida a mano o la del calendario. */
+/** Sesión asignada a una fecha: la elegida a mano, o la del calendario con los días sin entrenar ya movidos. */
 export function sesionDeFecha(plan, fecha) {
+  const cal = calendarioEfectivo(plan, D.registro).porFecha;
+  if (cal.has(fecha)) return cal.get(fecha);
   const dia = D.registro(ids.dia(fecha));
   if (dia && dia.sesionId !== undefined && dia.sesionId !== null) return dia.sesionId || null;
   return plan.calendario[claveDia(fecha)] || null;
@@ -227,9 +229,16 @@ function sesionDelDia(plan, fecha) {
   const semana = plan.semana;
 
   if (dia && dia.noEntreno) {
+    const cal = calendarioEfectivo(plan, D.registro);
+    const movio = cal.movidas.includes(fecha);
+    const siguiente = [...cal.porFecha].find(([f, sid]) => f > fecha && sid);
+    const sig = siguiente && sesionPorId(plan, siguiente[1]);
     return h('section', { class: 'tarjeta sesion-estado' },
       h('h2', null, 'Hoy no entreno'),
       dia.motivo ? h('p', null, `Motivo: ${dia.motivo}`) : null,
+      movio ? h('p', null, 'Las sesiones que quedan se mueven un día (se usa el siguiente día de descanso).') : null,
+      sig ? h('p', null, h('strong', null, `Siguiente: ${sig.id} · ${sig.nombre}, ${fmtFechaLarga(siguiente[0])}`)) : null,
+      cal.noCaben.length ? h('p', { class: 'aviso-atencion' }, `${cal.noCaben.join(', ')} ya no cabe esta semana. Si quieres hacerla, usa «Cambiar sesión» un día de descanso.`) : null,
       h('button', { type: 'button', class: 'btn btn-sec', onclick: async () => { await D.actualizar(ids.dia(fecha), { tipo: 'dia', semana, fecha }, { noEntreno: false, motivo: null }); render(); } }, 'Deshacer')
     );
   }

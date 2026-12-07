@@ -77,8 +77,10 @@ function listaDias(plan) {
       },
         h('div', { class: 'dia-fecha' }, h('strong', null, fmtFechaCorta(f).split(' ')[0]), h('span', null, fmtFechaCorta(f).split(' ')[1])),
         h('div', { class: 'dia-info' },
-          h('p', { class: 'dia-sesion' }, ses ? `${ses.id} · ${ses.nombre}` : 'Descanso',
-            planeada && sid !== planeada ? h('small', null, ` (tocaba ${planeada})`) : null),
+          h('p', { class: 'dia-sesion' }, ses ? `${ses.id} · ${ses.nombre}` : dia && dia.noEntreno ? 'Sin entrenar' : 'Descanso',
+            sid !== (planeada || null) && !(dia && dia.noEntreno)
+              ? h('small', null, dia && dia.sesionId != null ? (planeada ? ` (tocaba ${planeada})` : ' (elegida)') : ' (movida)')
+              : null),
           hechasEseDia.length ? h('p', { class: 'dia-extra' }, `También: ${hechasEseDia.map((s) => s.id).join(', ')}`) : null,
           motivo ? h('p', { class: 'dia-extra' }, `Motivo: ${motivo}`) : null,
           h('p', { class: 'dia-extra' }, [peso && peso.kg != null ? `${fmtNum(peso.kg)} kg` : null, nHab ? `${nHab} hábitos` : null].filter(Boolean).join(' · '))

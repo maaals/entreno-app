@@ -1,7 +1,7 @@
 // Resumen semanal en texto plano (formato de la sección 8 del contrato con el coach).
 // Función pura: recibe el plan normalizado y los registros de la semana.
-import { fmtNum, fmtRango, fmtFechaCorta, diaCorto, mmss, sumarDias, claveDia, hoyISO } from './util.js';
-import { ids, esquemaCarrera } from './plan.js';
+import { fmtNum, fmtRango, fmtFechaCorta, diaCorto, mmss, sumarDias, hoyISO } from './util.js';
+import { ids, esquemaCarrera, calendarioEfectivo } from './plan.js';
 import { sugerencia, pesoUsado } from './progresion.js';
 
 const sinParentesis = (s) => s.replace(/\s*\([^)]*\)\s*$/, '');
@@ -91,11 +91,8 @@ export function generarResumen(plan, regs) {
   // Estado de cada sesión
   const dias = Array.from({ length: 7 }, (_, i) => sumarDias(plan.inicio, i));
   const diaDe = (f) => g(ids.dia(f));
-  const planificada = (sid) => dias.find((f) => {
-    const d = diaDe(f);
-    if (d && d.sesionId !== undefined && d.sesionId !== null) return d.sesionId === sid;
-    return plan.calendario[claveDia(f)] === sid;
-  }) || null;
+  const cal = calendarioEfectivo(plan, g);
+  const planificada = (sid) => dias.find((f) => cal.porFecha.get(f) === sid) || null;
 
   const info = plan.sesiones.map((s) => {
     const r = g(ids.sesion(sem, s.id));
@@ -110,9 +107,7 @@ export function generarResumen(plan, regs) {
       return { s, r, estado, fecha: fp0, motivo: null, regsSesion };
     }
     if (estado === 'pendiente' || estado === 'no_hecha') {
-      const fp = fp0;
-      const d = fp && diaDe(fp);
-      if (!motivo && d && d.noEntreno) motivo = d.motivo;
+      if (!motivo && cal.noCaben.includes(s.id)) motivo = 'no cupo en la semana tras los días sin entrenar';
       estado = 'no_hecha';
     }
     return { s, r, estado, fecha, motivo, regsSesion };
@@ -203,7 +198,12 @@ export function generarResumen(plan, regs) {
 
   // Pie
   L.push('');
-  const todoNoHecho = [...sesionesNoHechas, ...noHecho];
+  // Días sin entrenar que movieron las sesiones (la sesión no se pierde: se hace otro día)
+  const diasSinEntrenar = cal.movidas.map((f) => {
+    const m = (diaDe(f) || {}).motivo;
+    return `${diaCorto(f)} sin entrenar${m ? ` (${minuscula(m)})` : ''}, sesiones movidas un día`;
+  });
+  const todoNoHecho = [...diasSinEntrenar, ...sesionesNoHechas, ...noHecho];
   L.push(`No hecho: ${todoNoHecho.length ? todoNoHecho.join(' · ') : 'nada'}`);
 
   const habitos = (plan.habitos || []).map((hb) => {

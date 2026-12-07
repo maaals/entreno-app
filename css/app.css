@@ -555,3 +555,4 @@ body.con-descanso #toasts { bottom: calc(var(--tab-alto) + var(--seguro-abajo) +
   font-weight: 600; animation: entra 0.2s ease-out;
 }
 .aviso-version span { flex: 1; }
+.aviso-atencion { background: var(--ambar-suave); color: var(--ambar); border-left: 4px solid var(--ambar); padding: 10px 12px; border-radius: 8px; font-weight: 600; }

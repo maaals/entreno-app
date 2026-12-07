@@ -12,7 +12,17 @@ function mostrarAviso(reg) {
       onclick: () => {
         // Tus datos no se tocan: solo se recarga el código de la app.
         aviso.querySelector('button').disabled = true;
-        reg.waiting && reg.waiting.postMessage('activar');
+        let hecho = false;
+        const recargar = () => {
+          if (hecho) return;
+          hecho = true;
+          location.reload();
+        };
+        const w = reg.waiting;
+        if (!w) return recargar(); // ya se activó: basta con recargar
+        w.addEventListener('statechange', () => { if (w.state === 'activated') recargar(); });
+        w.postMessage('activar');
+        setTimeout(recargar, 4000); // por si el navegador no avisa
       },
     }, 'Actualizar'),
     h('button', { type: 'button', class: 'btn-icono', 'aria-label': 'Más tarde', onclick: () => { aviso.remove(); } }, '✕')

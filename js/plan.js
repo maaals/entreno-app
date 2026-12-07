@@ -67,6 +67,63 @@ export const ids = {
   cierre: (sem) => `cierre-${sem}`,
 };
 
+// ---------- calendario real de la semana ----------
+const DIAS_CLAVE = ['lun', 'mar', 'mie', 'jue', 'vie', 'sab', 'dom'];
+const masDias = (iso, n) => {
+  const [y, m, d] = iso.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
+};
+
+/**
+ * Qué sesión toca cada día, teniendo en cuenta lo que ha pasado en la semana (día a día, en orden):
+ * - «Hoy no entreno» (o elegir «Descanso») en un día con sesión: esa sesión y las siguientes se mueven
+ *   un día, ocupando el siguiente día de descanso. Si ya no queda ninguno, la última sesión no cabe.
+ * - «Cambiar sesión» a mano: la elegida se pone ese día y la que tocaba ocupa su sitio (se intercambian).
+ * reg(id) devuelve el registro con ese id (o null).
+ * Devuelve { porFecha: Map(fecha → id de sesión | null), movidas: [fechas sin entrenar que movieron sesiones], noCaben: [ids] }
+ */
+export function calendarioEfectivo(plan, reg) {
+  const fechas = DIAS_CLAVE.map((_, i) => masDias(plan.inicio, i));
+  const arr = DIAS_CLAVE.map((k) => plan.calendario[k] || null);
+  const movidas = [];
+  let noCaben = [];
+  fechas.forEach((f, i) => {
+    const d = reg(ids.dia(f));
+    if (!d) return;
+    const descanso = d.noEntreno || d.sesionId === '';
+    if (descanso) {
+      if (!arr[i]) return;
+      movidas.push(f);
+      const j = arr.findIndex((x, k) => k > i && x === null);
+      if (j >= 0) arr.splice(j, 1);
+      else {
+        const sobra = arr.pop();
+        if (sobra) noCaben.push(sobra);
+      }
+      arr.splice(i, 0, null);
+    } else if (d.sesionId) {
+      const elegida = d.sesionId;
+      if (arr[i] === elegida) return;
+      const desplazada = arr[i];
+      const k = arr.findIndex((x, n) => n !== i && x === elegida);
+      arr[i] = elegida;
+      noCaben = noCaben.filter((x) => x !== elegida);
+      if (k > i) arr[k] = desplazada; // se intercambian
+      else {
+        if (k >= 0) arr[k] = null; // estaba en un día ya pasado: ese día queda sin sesión
+        if (desplazada) {
+          // la que tocaba hoy pasa al siguiente día de descanso
+          const j = arr.findIndex((x, n) => n > i && x === null);
+          if (j >= 0) arr[j] = desplazada;
+          else noCaben.push(desplazada);
+        }
+      }
+    }
+  });
+  const porFecha = new Map(fechas.map((f, i) => [f, arr[i]]));
+  return { porFecha, movidas, noCaben };
+}
+
 // ---------- carrera: fases del temporizador ----------
 
 /**
