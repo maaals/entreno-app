@@ -94,7 +94,7 @@ function mediaPeso(plan) {
   const media = p.length ? p.reduce((a, r) => a + r.kg, 0) / p.length : null;
   return h('section', { class: 'tarjeta media-semana' },
     h('p', { class: 'lbl' }, 'Peso medio de la semana'),
-    h('p', { class: 'cifra' }, media == null ? '—' : `${fmtNum(media, 1)} kg`),
+    h('p', { class: 'cifra' }, media == null ? '—' : `${media.toFixed(1).replace(".", ",")} kg`),
     h('p', { class: 'lbl' }, `${p.length} ${p.length === 1 ? 'registro' : 'registros'}${p.length ? ': ' + p.map((r) => `${fmtFechaCorta(r.fecha).split(' ')[0]} ${r.kg.toFixed(1).replace('.', ',')}`).join(' · ') : ''}`)
   );
 }

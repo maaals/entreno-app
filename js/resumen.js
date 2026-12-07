@@ -1,6 +1,6 @@
 // Resumen semanal en texto plano (formato de la sección 8 del contrato con el coach).
 // Función pura: recibe el plan normalizado y los registros de la semana.
-import { fmtNum, fmtRango, fmtFechaCorta, diaCorto, mmss, sumarDias, claveDia } from './util.js';
+import { fmtNum, fmtRango, fmtFechaCorta, diaCorto, mmss, sumarDias, claveDia, hoyISO } from './util.js';
 import { ids, esquemaCarrera } from './plan.js';
 import { sugerencia, pesoUsado } from './progresion.js';
 
@@ -85,7 +85,7 @@ export function generarResumen(plan, regs) {
   const pesos = regs.filter((r) => r.tipo === 'peso' && r.kg != null).sort((a, b) => (a.fecha < b.fecha ? -1 : 1));
   if (pesos.length) {
     const media = pesos.reduce((a, r) => a + r.kg, 0) / pesos.length;
-    L.push(`Peso: media ${fmtNum(media, 1)} kg (${pesos.length} ${pesos.length === 1 ? 'registro' : 'registros'}: ${pesos.map((r) => `${diaCorto(r.fecha)} ${r.kg.toFixed(1).replace('.', ',')}`).join(' · ')})`);
+    L.push(`Peso: media ${media.toFixed(1).replace(".", ",")} kg (${pesos.length} ${pesos.length === 1 ? 'registro' : 'registros'}: ${pesos.map((r) => `${diaCorto(r.fecha)} ${r.kg.toFixed(1).replace('.', ',')}`).join(' · ')})`);
   } else L.push('Peso: sin registros');
 
   // Estado de cada sesión
@@ -104,8 +104,13 @@ export function generarResumen(plan, regs) {
     let estado = r && r.estado ? r.estado : algo ? 'en_curso' : 'pendiente';
     const fecha = (r && r.fecha) || (regsSesion[0] && regsSesion[0].fecha) || planificada(s.id);
     let motivo = r && r.motivo;
+    const fp0 = planificada(s.id);
+    // Si se cierra la semana antes del domingo, lo que aún no ha llegado sigue pendiente (no «no hecho»).
+    if (estado === 'pendiente' && fp0 && fp0 > hoyISO()) {
+      return { s, r, estado, fecha: fp0, motivo: null, regsSesion };
+    }
     if (estado === 'pendiente' || estado === 'no_hecha') {
-      const fp = planificada(s.id);
+      const fp = fp0;
       const d = fp && diaDe(fp);
       if (!motivo && d && d.noEntreno) motivo = d.motivo;
       estado = 'no_hecha';
@@ -113,7 +118,7 @@ export function generarResumen(plan, regs) {
     return { s, r, estado, fecha, motivo, regsSesion };
   });
   const hechas = info.filter((i) => i.estado === 'hecha' || i.estado === 'parcial' || i.estado === 'en_curso');
-  const marca = { hecha: '✔', parcial: '◐', en_curso: '◐', no_hecha: '✘' };
+  const marca = { hecha: '✔', parcial: '◐', en_curso: '◐', no_hecha: '✘', pendiente: '(pendiente)' };
   L.push(`Sesiones: ${hechas.length}/${plan.sesiones.length} · ${info.map((i) => `${i.s.id}${i.fecha && i.estado !== 'no_hecha' ? ' ' + diaCorto(i.fecha) : ''} ${marca[i.estado]}`).join(' · ')}`);
 
   // Detalle de cada sesión hecha
@@ -130,6 +135,7 @@ export function generarResumen(plan, regs) {
       sesionesNoHechas.push(`${i.s.id} (motivo: ${i.motivo ? minuscula(i.motivo) : 'sin indicar'})`);
       continue;
     }
+    if (i.estado === 'pendiente') continue;
     const { s, r } = i;
     L.push('');
     L.push(`${s.id} · ${s.nombre} · ${i.fecha ? fmtFechaCorta(i.fecha) : 'sin fecha'}${i.estado === 'parcial' ? ' (parcial)' : i.estado === 'en_curso' ? ' (sin terminar)' : ''}`);
