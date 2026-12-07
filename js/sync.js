@@ -15,6 +15,7 @@ let estado = 'local';
 let mensaje = '';
 let enCurso = null;
 let repetir = false;
+let repetirCompleto = false;
 
 export const getEstado = () => ({ estado, mensaje, ultima: D.getMeta('ultimaSync') || null });
 
@@ -65,7 +66,9 @@ export async function sincronizar({ completo = false } = {}) {
     return false;
   }
   if (enCurso) {
+    // Ya hay una en marcha: repito al acabar (y si me pedían la completa, completa).
     repetir = true;
+    if (completo) repetirCompleto = true;
     return enCurso;
   }
   enCurso = (async () => {
@@ -96,7 +99,11 @@ export async function sincronizar({ completo = false } = {}) {
     return await enCurso;
   } finally {
     enCurso = null;
-    if (repetir) {
+    if (repetirCompleto) {
+      repetir = false;
+      repetirCompleto = false;
+      sincronizar({ completo: true });
+    } else if (repetir) {
       repetir = false;
       programada();
     }

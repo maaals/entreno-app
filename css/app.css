@@ -543,3 +543,15 @@ body.con-descanso #toasts { bottom: calc(var(--tab-alto) + var(--seguro-abajo) +
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ---------- aviso de nueva versión ---------- */
+.aviso-version {
+  position: fixed; z-index: 60; left: 50%; transform: translateX(-50%);
+  top: calc(var(--sup-alto) + var(--seguro-arriba) + 8px);
+  width: min(520px, calc(100% - 24px));
+  display: flex; align-items: center; gap: 10px;
+  padding: 8px 8px 8px 16px; border-radius: var(--radio);
+  background: var(--superficie); border: 1px solid var(--acento); box-shadow: 0 8px 24px rgb(0 0 0 / 20%);
+  font-weight: 600; animation: entra 0.2s ease-out;
+}
+.aviso-version span { flex: 1; }

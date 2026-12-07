@@ -5,6 +5,7 @@ import { pedirPersistencia } from './db.js';
 import { h, escuchar } from './util.js';
 import { toast } from './ui.js';
 import { restaurarDescanso } from './descanso.js';
+import { iniciarPWA } from './pwa.js';
 import { vistaHoy, refrescarHoy } from './vistas/hoy.js';
 import { vistaAjustes } from './vistas/ajustes.js';
 import { vistaSemana } from './vistas/semana.js';
@@ -132,3 +133,4 @@ document.getElementById('tabs').append(
 );
 
 arrancar();
+iniciarPWA();
