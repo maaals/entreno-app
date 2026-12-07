@@ -120,11 +120,13 @@ async function sincronizarSemana(gh, n) {
     await D.aplicarRemotos(ganaRemoto);
     if (!ganaLocal.length) {
       await D.limpiarSucia(n, contador);
+      if (remoto) await D.setMeta(`sha:${ruta}`, remoto.sha);
       return;
     }
     try {
-      await gh.escribir(ruta, serializarSemana(n, fusion), remoto ? remoto.sha : null, `App: registros semana ${n}`);
+      const sha = await gh.escribir(ruta, serializarSemana(n, fusion), remoto ? remoto.sha : null, `App: registros semana ${n}`);
       await D.limpiarSucia(n, contador);
+      await D.setMeta(`sha:${ruta}`, sha);
       return;
     } catch (e) {
       if (e.tipo !== 'conflicto' || intento === REINTENTOS) throw e;
@@ -179,6 +181,42 @@ async function comprobarContenido(gh) {
         await D.setMeta('sha:historial', hist.sha);
       }
     }
+  }
+}
+
+/**
+ * Descarga lo que falte de semanas anteriores (planes y registros) para Semana y Progreso.
+ * Solo baja los archivos que han cambiado desde la última vez.
+ */
+let historicoHecho = false;
+export async function sincronizarHistorico({ forzar = false } = {}) {
+  if (!D.hayToken() || !navigator.onLine || (historicoHecho && !forzar)) return false;
+  try {
+    const gh = cliente();
+    const [planes, registros] = await Promise.all([gh.listar('planes'), gh.listar('registros')]);
+    let cambios = false;
+    for (const f of planes) {
+      const m = /^semana-(\d+)\.json$/.exec(f.name);
+      if (!m || (D.plan(Number(m[1])) && D.getMeta(`sha:${f.path}`) === f.sha)) continue;
+      const r = await gh.leer(f.path);
+      const p = r && parsearJSON(r.texto);
+      if (p && p.ok && validarPlan(p.datos).ok) {
+        await D.guardarPlan(p.datos, { actual: false });
+        await D.setMeta(`sha:${f.path}`, r.sha);
+        cambios = true;
+      }
+    }
+    for (const f of registros) {
+      const m = /^semana-(\d+)\.json$/.exec(f.name);
+      if (!m || D.getMeta(`sha:${f.path}`) === f.sha) continue;
+      await sincronizarSemana(gh, Number(m[1]));
+      cambios = true;
+    }
+    historicoHecho = true;
+    return cambios;
+  } catch (e) {
+    console.warn('Histórico:', e);
+    return false;
   }
 }
 

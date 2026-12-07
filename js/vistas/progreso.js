@@ -1,0 +1,305 @@
+// Pantalla Progreso: peso corporal, fuerza por ejercicio, carrera, Hyrox y constancia.
+// Datos: historial-inicial.json (semanas 1-11) + registros de la app.
+import * as D from '../datos.js';
+import * as S from '../sync.js';
+import { h, fmtNum, mmss, fmtDiaMes } from '../util.js';
+import { pesoTrabajo } from '../resumen.js';
+import { grafica } from '../graficas.js';
+import { segmentado } from '../ui.js';
+
+let ejSel = null;
+let estSel = null;
+let conDescargas = false;
+let pestaña = 'peso';
+
+const diaN = (f) => Math.round(Date.UTC(...f.split('-').map((n, i) => (i === 1 ? n - 1 : +n))) / 86400000);
+const deDiaN = (n) => new Date(n * 86400000).toISOString().slice(0, 10);
+
+export function vistaProgreso(cont) {
+  pintar(cont);
+  S.sincronizarHistorico().then((cambios) => {
+    if (cambios && cont.isConnected) pintar(cont);
+  });
+}
+
+function pintar(cont) {
+  const hist = D.getHistorial() || { semanas: [], pesos: [], carreras: [], catalogo: {} };
+  const ctx = contexto(hist);
+  const secciones = {
+    peso: () => seccionPeso(ctx),
+    fuerza: () => seccionFuerza(ctx, cont),
+    carrera: () => seccionCarrera(ctx),
+    hyrox: () => seccionHyrox(ctx, cont),
+    constancia: () => seccionConstancia(ctx),
+  };
+  cont.replaceChildren(h('div', { class: 'progreso' },
+    h('h1', null, 'Progreso'),
+    segmentado(
+      [{ valor: 'peso', texto: 'Peso' }, { valor: 'fuerza', texto: 'Fuerza' }, { valor: 'carrera', texto: 'Carrera' }, { valor: 'hyrox', texto: 'Hyrox' }, { valor: 'constancia', texto: 'Constancia' }],
+      pestaña, (v) => { pestaña = v; pintar(cont); }, { clase: 'pestañas-progreso', etiqueta: 'Sección de progreso' }),
+    secciones[pestaña]()
+  ));
+}
+
+/** Reúne semanas (historial + planes), descargas y registros. */
+function contexto(hist) {
+  const semanas = new Map(); // n → {n, inicio, tipo}
+  for (const s of hist.semanas || []) semanas.set(s.semana, { n: s.semana, inicio: s.inicio, tipo: s.tipo });
+  for (const p of D.listaPlanes()) semanas.set(p.semana, { n: p.semana, inicio: p.inicio, tipo: p.tipo });
+  const descargas = [...semanas.values()].filter((s) => s.tipo === 'descarga').map((s) => s.n);
+  const regs = D.todosRegistros();
+  const semanaDeFecha = (f) => {
+    let mejor = null;
+    for (const s of semanas.values()) if (s.inicio <= f && (!mejor || s.inicio > mejor.inicio)) mejor = s;
+    return mejor ? mejor.n : null;
+  };
+  return { hist, semanas, descargas, regs, semanaDeFecha };
+}
+
+const fmtSemana = (n) => `S${n}`;
+const bandasDescarga = (ctx) => ctx.descargas.map((n) => ({ x0: n - 0.5, x1: n + 0.5, texto: 'desc.' }));
+
+// ---------------- peso corporal ----------------
+function seccionPeso(ctx) {
+  const porFecha = new Map();
+  for (const p of ctx.hist.pesos || []) porFecha.set(p.fecha, p.kg);
+  for (const r of ctx.regs) if (r.tipo === 'peso' && r.kg != null) porFecha.set(r.fecha, r.kg);
+  const puntos = [...porFecha.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([f, kg]) => ({ x: diaN(f), y: kg, f }));
+  const media = puntos.map((p) => {
+    const ventana = puntos.filter((q) => q.x <= p.x && q.x > p.x - 7);
+    return { x: p.x, y: Math.round((ventana.reduce((a, q) => a + q.y, 0) / ventana.length) * 100) / 100, info: `${ventana.length} ${ventana.length === 1 ? 'dato' : 'datos'} en 7 días` };
+  });
+  const ult = puntos[puntos.length - 1];
+  const ultMedia = media[media.length - 1];
+  return h('section', { class: 'tarjeta' },
+    h('h2', null, 'Peso corporal'),
+    ult ? h('div', { class: 'cifras' },
+      h('div', null, h('strong', null, `${fmtNum(ult.y, 1)} kg`), h('span', null, `último · ${fmtDiaMes(ult.f)}`)),
+      h('div', null, h('strong', null, `${fmtNum(ultMedia.y, 1)} kg`), h('span', null, 'media 7 días'))) : null,
+    grafica({
+      titulo: 'Peso corporal',
+      nombreX: 'Fecha',
+      series: [
+        { nombre: 'Peso del día', clase: 'serie-suave', puntos: true, datos: puntos.map((p) => ({ x: p.x, y: p.y })) },
+        { nombre: 'Media 7 días', clase: 'serie-principal', linea: true, puntos: false, datos: media },
+      ],
+      fmtX: (x) => fmtDiaMes(deDiaN(x)),
+      // fechas: marcas repartidas por igual en el tiempo, no por número de datos
+      marcasX: (x0, x1, n) => {
+        const k = Math.min(n, 4);
+        return Array.from({ length: k }, (_, i) => Math.round(x0 + ((x1 - x0) * (i + 0.5)) / k));
+      },
+      fmtY: (y, eje) => (eje ? fmtNum(y, 1) : `${fmtNum(y, 1)} kg`),
+      vacio: 'Apunta tu peso en Hoy para ver la evolución.',
+    })
+  );
+}
+
+// ---------------- fuerza ----------------
+function catalogo(ctx) {
+  const cat = { ...(ctx.hist.catalogo || {}) };
+  for (const p of D.listaPlanes()) {
+    for (const s of p.sesiones) for (const b of s.bloques) if (b.tipo === 'ejercicios') for (const e of b.ejercicios) {
+      if (!cat[e.id]) cat[e.id] = { nombre: e.nombre, unidad: e.unidad, medida: e.medida, por_lado: e.por_lado, grupo: 'Otros' };
+    }
+  }
+  return cat;
+}
+
+function datosEjercicio(ctx, id, info) {
+  const medida = info.medida || 'peso_reps';
+  const pts = [];
+  for (const s of ctx.hist.semanas || []) {
+    const v = s.ejercicios && s.ejercicios[id];
+    if (!v) continue;
+    const [peso, series, reps] = v;
+    const y = medida === 'peso_reps' ? peso : reps;
+    if (y == null) continue;
+    pts.push({ x: s.semana, y, etiqueta: medida === 'peso_reps' && reps != null ? `${reps}` : '', info: medida === 'peso_reps' ? `${series} × ${reps ?? '?'}` : `${series} series` });
+  }
+  const porSemana = new Map();
+  for (const r of ctx.regs) {
+    if (r.tipo !== 'ejercicio' || r.ejercicioId !== id || r.cambio || r.saltado) continue;
+    const hechas = (r.series || []).filter((x) => x.hecho);
+    if (!hechas.length) continue;
+    (porSemana.get(r.semana) || porSemana.set(r.semana, []).get(r.semana)).push(...hechas);
+  }
+  for (const [n, hechas] of porSemana) {
+    let y;
+    let etiqueta;
+    if (medida === 'segundos') {
+      y = Math.max(...hechas.map((x) => x.segundos || 0));
+      etiqueta = '';
+    } else if (medida === 'reps' && !hechas.some((x) => x.peso)) {
+      y = Math.max(...hechas.map((x) => x.reps || 0));
+      etiqueta = '';
+    } else {
+      y = pesoTrabajo({ series: hechas });
+      const reps = hechas.filter((x) => x.peso === y).map((x) => x.reps);
+      etiqueta = Math.min(...reps) === Math.max(...reps) ? `${reps[0]}` : `${Math.min(...reps)}-${Math.max(...reps)}`;
+    }
+    const i = pts.findIndex((p) => p.x === n);
+    const p = { x: n, y, etiqueta, info: medida === 'segundos' ? hechas.map((x) => x.segundos).join(', ') + ' s' : hechas.map((x) => x.reps).join(', ') + ' reps' };
+    if (i >= 0) pts[i] = p;
+    else pts.push(p);
+  }
+  return pts.map((p) => ({ ...p, clase: ctx.descargas.includes(p.x) ? 'descarga' : '' }));
+}
+
+function seccionFuerza(ctx, cont) {
+  const cat = catalogo(ctx);
+  const grupos = {};
+  for (const [id, e] of Object.entries(cat)) (grupos[e.grupo || 'Otros'] ||= []).push([id, e]);
+  const conDatos = (id) => datosEjercicio(ctx, id, cat[id]).length > 0;
+  if (!ejSel || !cat[ejSel]) ejSel = Object.keys(cat).find(conDatos) || Object.keys(cat)[0];
+  if (!ejSel) return h('section', { class: 'tarjeta' }, h('p', null, 'Aún no hay ejercicios.'));
+
+  const sel = h('select', { class: 'input', 'aria-label': 'Ejercicio', onchange: (e) => { ejSel = e.target.value; pintar(cont); } },
+    Object.entries(grupos).map(([g, lista]) => h('optgroup', { label: g },
+      lista.sort((a, b) => (a[1].retirado ? 1 : 0) - (b[1].retirado ? 1 : 0) || a[1].nombre.localeCompare(b[1].nombre, 'es'))
+        .map(([id, e]) => h('option', { value: id, selected: id === ejSel }, `${e.nombre}${e.retirado ? ' (retirado)' : ''}`)))));
+
+  const info = cat[ejSel];
+  const medida = info.medida || 'peso_reps';
+  let datos = datosEjercicio(ctx, ejSel, info);
+  const hayDescarga = datos.some((d) => d.clase === 'descarga');
+  if (!conDescargas) datos = datos.filter((d) => d.clase !== 'descarga');
+  const unidad = medida === 'segundos' ? 's' : medida === 'reps' ? 'reps' : info.unidad || 'kg';
+  const primero = datos[0];
+  const ultimo = datos[datos.length - 1];
+
+  return h('section', { class: 'tarjeta' },
+    h('h2', null, 'Fuerza'),
+    h('label', { class: 'campo' }, h('span', { class: 'lbl' }, 'Ejercicio'), sel),
+    info.nota ? h('p', { class: 'ayuda' }, info.nota) : null,
+    primero && ultimo && datos.length > 1 ? h('div', { class: 'cifras' },
+      h('div', null, h('strong', null, `${fmtNum(ultimo.y)} ${unidad}`), h('span', null, `semana ${ultimo.x}`)),
+      h('div', null, h('strong', null, `${ultimo.y - primero.y >= 0 ? '+' : ''}${fmtNum(ultimo.y - primero.y)} ${unidad.split(' ')[0]}`), h('span', null, `desde la semana ${primero.x}`))) : null,
+    grafica({
+      titulo: `Evolución de ${info.nombre}`,
+      nombreX: 'Semana',
+      series: [{ nombre: info.nombre, clase: 'serie-principal', linea: true, etiquetas: medida === 'peso_reps', datos }],
+      fmtX: (x, eje) => (eje ? fmtSemana(x) : `Semana ${x}`),
+      fmtY: (y, eje) => (eje ? fmtNum(y) : `${fmtNum(y)} ${unidad}`),
+      bandas: conDescargas ? [] : bandasDescarga(ctx),
+      vacio: 'Sin datos de este ejercicio todavía.',
+    }),
+    h('p', { class: 'ayuda' }, medida === 'peso_reps' ? `Peso de trabajo por semana (${unidad}); la etiqueta son las repeticiones.` : medida === 'segundos' ? 'Segundos por serie (el mejor de la semana).' : 'Repeticiones por serie.'),
+    hayDescarga || ctx.descargas.length
+      ? h('label', { class: 'check-salud' }, h('input', { type: 'checkbox', checked: conDescargas, onchange: (e) => { conDescargas = e.target.checked; pintar(cont); } }), h('span', null, 'Incluir semanas de descarga'))
+      : null
+  );
+}
+
+// ---------------- carrera ----------------
+function seccionCarrera(ctx) {
+  const min = new Map();
+  const larga = new Map();
+  const suma = (m, n, v) => m.set(n, (m.get(n) || 0) + v);
+  const max = (m, n, v) => m.set(n, Math.max(m.get(n) || 0, v));
+  for (const c of ctx.hist.carreras || []) {
+    const n = ctx.semanaDeFecha(c.fecha);
+    const [mm, ss] = String(c.tiempo || '0:00').split(':').map(Number);
+    const m = mm + (ss || 0) / 60;
+    if (n != null) {
+      suma(min, n, m);
+      max(larga, n, m);
+    }
+  }
+  for (const r of ctx.regs) {
+    if (r.tipo !== 'carrera' || r.minutos == null || r.completado === 'no') continue;
+    suma(min, r.semana, r.minutos);
+    const plan = D.plan(r.semana);
+    const ses = plan && plan.sesiones.find((s) => s.id === r.sesionId);
+    const b = ses && ses.bloques.find((x) => x.tipo === 'carrera' && x.id === r.bloqueId);
+    if (b) {
+      const tramo = Math.max(...b.intervalos.map((iv) => (iv.descanso_s === 0 ? iv.repeticiones * iv.trabajo_s : iv.trabajo_s))) / 60;
+      max(larga, r.semana, r.completado === 'si' ? tramo : Math.min(tramo, r.minutos));
+    }
+  }
+  const a = (m) => [...m.entries()].map(([x, y]) => ({ x, y: Math.round(y * 10) / 10 }));
+  const record = Math.max(0, ...larga.values());
+  return h('section', { class: 'tarjeta' },
+    h('h2', null, 'Carrera'),
+    h('div', { class: 'cifras' },
+      h('div', null, h('strong', null, `${fmtNum(record, 1)} min`), h('span', null, 'carrera continua más larga')),
+      h('div', null, h('strong', null, `${fmtNum([...min.values()].reduce((x, y) => x + y, 0), 0)} min`), h('span', null, 'corridos en total'))),
+    h('h3', { class: 'subtitulo' }, 'Minutos corridos por semana'),
+    grafica({ tipo: 'barras', titulo: 'Minutos corridos por semana', nombreX: 'Semana', desdeCero: true,
+      series: [{ nombre: 'Minutos corriendo', clase: 'serie-principal', datos: a(min) }],
+      fmtX: (x, e) => (e ? fmtSemana(x) : `Semana ${x}`), fmtY: (y, e) => (e ? fmtNum(y, 0) : `${fmtNum(y, 1)} min`), alto: 180 }),
+    h('h3', { class: 'subtitulo' }, 'Carrera continua más larga'),
+    grafica({ tipo: 'barras', titulo: 'Carrera continua más larga por semana', nombreX: 'Semana', desdeCero: true,
+      series: [{ nombre: 'Tramo continuo', clase: 'serie-principal', datos: a(larga) }],
+      fmtX: (x, e) => (e ? fmtSemana(x) : `Semana ${x}`), fmtY: (y, e) => (e ? fmtNum(y, 0) : `${fmtNum(y, 1)} min`), alto: 180 })
+  );
+}
+
+// ---------------- Hyrox ----------------
+function seccionHyrox(ctx, cont) {
+  const estaciones = new Map(); // id → nombre
+  const circuitos = new Map();
+  for (const p of D.listaPlanes()) for (const s of p.sesiones) for (const b of s.bloques) {
+    if (b.tipo === 'estaciones') for (const e of b.estaciones) if (e.registro === 'tiempo') estaciones.set(e.id, e.nombre);
+    if (b.tipo === 'circuito') circuitos.set(b.id, b.titulo.replace(/\s*\(.*\)$/, ''));
+  }
+  for (const r of ctx.regs) if (r.tipo === 'estacion' && !estaciones.has(r.estacionId)) estaciones.set(r.estacionId, r.nombre || r.estacionId);
+  if (!estSel || !estaciones.has(estSel)) estSel = [...estaciones.keys()][0];
+
+  const mejorPorSemana = (filtro, valor) => {
+    const m = new Map();
+    for (const r of ctx.regs.filter(filtro)) {
+      const v = valor(r);
+      if (v == null) continue;
+      m.set(r.semana, Math.min(m.get(r.semana) ?? Infinity, v));
+    }
+    return [...m.entries()].map(([x, y]) => ({ x, y }));
+  };
+  const datosEst = estSel ? mejorPorSemana((r) => r.tipo === 'estacion' && r.estacionId === estSel, (r) => ((r.tiempos || []).length ? Math.min(...r.tiempos) : null)) : [];
+  const fmtT = (y) => mmss(y);
+
+  return h('section', { class: 'tarjeta' },
+    h('h2', null, 'Hyrox'),
+    estaciones.size
+      ? h('label', { class: 'campo' }, h('span', { class: 'lbl' }, 'Estación'),
+          h('select', { class: 'input', onchange: (e) => { estSel = e.target.value; pintar(cont); } },
+            [...estaciones].map(([id, n]) => h('option', { value: id, selected: id === estSel }, n))))
+      : null,
+    grafica({ titulo: 'Mejor tiempo por semana', nombreX: 'Semana',
+      series: [{ nombre: estaciones.get(estSel) || 'Estación', clase: 'serie-principal', linea: true, datos: datosEst }],
+      fmtX: (x, e) => (e ? fmtSemana(x) : `Semana ${x}`), fmtY: fmtT, pasoMin: 5, alto: 180, vacio: 'Cronometra esta estación en una sesión de Hyrox para ver su evolución.' }),
+    h('p', { class: 'ayuda' }, 'Mejor tiempo de la semana. Más abajo = más rápido.'),
+    [...circuitos].map(([id, nombre]) => h('div', null,
+      h('h3', { class: 'subtitulo' }, `${nombre}: tiempo total`),
+      grafica({ titulo: `${nombre}: tiempo total`, nombreX: 'Semana',
+        series: [{ nombre, clase: 'serie-principal', linea: true, datos: mejorPorSemana((r) => r.tipo === 'circuito' && r.circuitoId === id, (r) => ((r.rondas || []).length ? r.rondas.reduce((a, b) => a + b, 0) : r.total ?? null)) }],
+        fmtX: (x, e) => (e ? fmtSemana(x) : `Semana ${x}`), fmtY: fmtT, pasoMin: 5, alto: 160, vacio: 'Aún no hay tiempos de este circuito.' })))
+  );
+}
+
+// ---------------- constancia ----------------
+function seccionConstancia(ctx) {
+  const datos = new Map();
+  for (const s of ctx.hist.semanas || []) if (s.sesiones_hechas != null) datos.set(s.semana, s.sesiones_hechas);
+  // Las semanas registradas en la app sustituyen al historial
+  const app = new Map();
+  for (const r of ctx.regs) if (r.tipo === 'sesion' && (r.estado === 'hecha' || r.estado === 'parcial')) app.set(r.semana, (app.get(r.semana) || 0) + 1);
+  for (const [n, v] of app) datos.set(n, v);
+  const puntos = [...datos.entries()].map(([x, y]) => {
+    const p = D.plan(x);
+    return { x, y, clase: ctx.descargas.includes(x) ? 'descarga' : '', info: p ? `de ${p.sesiones.length} sesiones` : ctx.descargas.includes(x) ? 'descarga' : '' };
+  });
+  const media = puntos.length ? puntos.reduce((a, p) => a + p.y, 0) / puntos.length : 0;
+  return h('section', { class: 'tarjeta' },
+    h('h2', null, 'Constancia'),
+    h('div', { class: 'cifras' },
+      h('div', null, h('strong', null, fmtNum(media, 1)), h('span', null, 'sesiones por semana de media')),
+      h('div', null, h('strong', null, puntos.reduce((a, p) => a + p.y, 0)), h('span', null, 'sesiones en total'))),
+    grafica({ tipo: 'barras', titulo: 'Sesiones hechas por semana', nombreX: 'Semana', desdeCero: true,
+      series: [{ nombre: 'Sesiones', clase: 'serie-principal', datos: puntos }],
+      bandas: bandasDescarga(ctx),
+      fmtX: (x, e) => (e ? fmtSemana(x) : `Semana ${x}`), fmtY: (y, e) => (e ? String(y) : `${y} sesiones`), alto: 200 }),
+    h('p', { class: 'ayuda' }, 'Las semanas de descarga van marcadas. Cuentan las sesiones hechas y las parciales.')
+  );
+}
+

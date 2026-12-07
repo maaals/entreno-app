@@ -3,6 +3,7 @@ import * as D from '../datos.js';
 import * as S from '../sync.js';
 import { h, fmtHora, fmtRango, escuchar } from '../util.js';
 import { validarPlan, validarDieta, parsearJSON, detectarTipo } from '../validador.js';
+import { fusionar } from '../fusion.js';
 import { segmentado, toast, confirmar } from '../ui.js';
 import { aplicarTema } from '../app.js';
 
@@ -16,6 +17,7 @@ export function vistaAjustes(cont) {
       h('h1', null, 'Ajustes'),
       seccionGitHub(),
       seccionImportar(),
+      seccionCopia(),
       seccionPreferencias(),
       seccionAcerca()
     )
@@ -201,6 +203,69 @@ function seccionImportar() {
     h('button', { type: 'button', class: 'btn btn-sec', onclick: comprobar }, 'Comprobar texto pegado'),
     salida
   );
+}
+
+function seccionCopia() {
+  const archivo = h('input', { type: 'file', accept: '.json,application/json', class: 'visualmente-oculto', id: 'copia-archivo', onchange: async () => {
+    const f = archivo.files[0];
+    archivo.value = '';
+    if (f) await importarCopia(await f.text());
+  } });
+
+  const exportar = async () => {
+    const datos = await D.exportarTodo();
+    const texto = JSON.stringify(datos, null, 1);
+    const nombre = `entreno-copia-${new Date().toISOString().slice(0, 10)}.json`;
+    const blob = new Blob([texto], { type: 'application/json' });
+    const fichero = typeof File === 'function' ? new File([blob], nombre, { type: 'application/json' }) : null;
+    // En iPhone, compartir el archivo permite guardarlo en Archivos.
+    if (fichero && navigator.canShare && navigator.canShare({ files: [fichero] }) && /iPhone|iPad|Android/i.test(navigator.userAgent)) {
+      try {
+        await navigator.share({ files: [fichero], title: nombre });
+        return;
+      } catch (e) {
+        if (e.name === 'AbortError') return;
+      }
+    }
+    const url = URL.createObjectURL(blob);
+    const a = h('a', { href: url, download: nombre });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    toast(`Copia exportada: ${datos.registros.length} registros`, 'ok');
+  };
+
+  return h('section', { class: 'tarjeta' },
+    h('h2', null, 'Copia de seguridad'),
+    h('p', { class: 'ayuda' }, 'Exporta todos tus datos (planes, dieta, historial y registros) a un archivo JSON. Al importar se fusiona con lo que ya hay: no se borra nada.'),
+    h('div', { class: 'fila-botones' },
+      h('button', { type: 'button', class: 'btn btn-sec', onclick: exportar }, 'Exportar mis datos'),
+      h('label', { for: 'copia-archivo', class: 'btn btn-sec' }, 'Importar copia'),
+      archivo
+    )
+  );
+}
+
+async function importarCopia(texto) {
+  const p = parsearJSON(texto);
+  if (!p.ok) return toast(p.error, 'error', 6000);
+  const c = p.datos;
+  if (!c || c.app !== 'entreno' || !Array.isArray(c.registros)) return toast('Ese archivo no es una copia de Entreno.', 'error');
+  const planesOk = (c.planes || []).filter((pl) => pl && validarPlan(pl).ok);
+  const { ganaRemoto } = fusionar(D.todosRegistros(), c.registros);
+  const ok = await confirmar('Importar copia',
+    `La copia es del ${new Date(c.exportado).toLocaleString('es-ES')}: ${c.registros.length} registros y ${planesOk.length} planes. Se añadirán o actualizarán ${ganaRemoto.length} registros (gana siempre la versión más reciente). ¿Continuar?`,
+    { si: 'Importar' });
+  if (!ok) return;
+  for (const pl of planesOk) if (!D.plan(pl.semana)) await D.guardarPlan(pl, { actual: false });
+  if (c.planActual && (!D.numPlanActual() || c.planActual > D.numPlanActual()) && D.plan(c.planActual)) await D.ponerPlanActual(c.planActual);
+  if (c.dieta && !D.getDieta()) await D.guardarDieta(c.dieta);
+  if (c.historial && !D.getHistorial()) await D.guardarHistorial(c.historial);
+  await D.aplicarRemotos(ganaRemoto);
+  for (const n of new Set(ganaRemoto.map((r) => r.semana))) await D.marcarSucia(n);
+  if (D.hayToken()) S.programar();
+  toast(`Copia importada: ${ganaRemoto.length} registros`, 'ok');
 }
 
 function seccionPreferencias() {

@@ -159,7 +159,8 @@ export function localDel(k) {
 
 // ---------- copia completa (exportar) ----------
 export async function exportarTodo() {
-  return {
+  // copia profunda: quien la use no puede tocar el estado en memoria
+  return structuredClone({
     app: 'entreno',
     exportado: ahoraISO(),
     planes: await Promise.all(listaPlanes().map((p) => db.kvGet(`plan:${p.semana}`))),
@@ -167,5 +168,5 @@ export async function exportarTodo() {
     dieta,
     historial,
     registros: todosRegistros(),
-  };
+  });
 }
