@@ -1,0 +1,230 @@
+// Sincronización con el repo privado de datos en GitHub.
+// Offline primero: todo se guarda antes en IndexedDB; aquí se sube y se baja.
+import * as D from './datos.js';
+import { crearCliente } from './github.js';
+import { fusionar, serializarSemana } from './fusion.js';
+import { validarPlan, validarDieta, parsearJSON } from './validador.js';
+import { debounce, emitir, escuchar, hoyISO } from './util.js';
+import { semanaDeFecha } from './plan.js';
+
+const ESPERA_MS = 4000; // subir unos segundos después del último cambio
+const REINTENTOS = 5;
+
+// estado: 'local' | 'ok' | 'pendiente' | 'sincronizando' | 'offline' | 'token' | 'error'
+let estado = 'local';
+let mensaje = '';
+let enCurso = null;
+let repetir = false;
+
+export const getEstado = () => ({ estado, mensaje, ultima: D.getMeta('ultimaSync') || null });
+
+function ponerEstado(e, m = '') {
+  estado = e;
+  mensaje = m;
+  emitir('sync-estado', getEstado());
+}
+
+function cliente() {
+  const c = D.cfg();
+  return crearCliente({ owner: c.owner, repo: c.repo, token: c.token, apiBase: c.apiBase || undefined });
+}
+
+export function recalcularEstado() {
+  if (!D.hayToken()) return ponerEstado('local');
+  if (!navigator.onLine) return ponerEstado('offline');
+  if (estado === 'sincronizando' || estado === 'token') return;
+  ponerEstado(D.hayPendientes() ? 'pendiente' : 'ok');
+}
+
+const programada = debounce(() => sincronizar(), ESPERA_MS);
+
+/** Llamar tras cada cambio local. */
+export function programar() {
+  if (!D.hayToken()) return ponerEstado('local');
+  if (estado !== 'sincronizando') ponerEstado(navigator.onLine ? 'pendiente' : 'offline');
+  programada();
+}
+
+/** Sube ya lo pendiente (al pasar a segundo plano). */
+export function vaciar() {
+  programada.cancelar();
+  if (D.hayToken() && D.hayPendientes()) sincronizar();
+}
+
+/**
+ * Sincroniza. completo=true además comprueba plan, dieta e historial.
+ * Devuelve true si todo fue bien.
+ */
+export async function sincronizar({ completo = false } = {}) {
+  if (!D.hayToken()) {
+    ponerEstado('local');
+    return false;
+  }
+  if (!navigator.onLine) {
+    ponerEstado('offline');
+    return false;
+  }
+  if (enCurso) {
+    repetir = true;
+    return enCurso;
+  }
+  enCurso = (async () => {
+    ponerEstado('sincronizando');
+    try {
+      const gh = cliente();
+      if (completo) await comprobarContenido(gh);
+      const semanas = new Set(D.semanasSucias());
+      const ref = D.getPlanActual();
+      if (ref) {
+        const actual = semanaDeFecha(ref, hoyISO());
+        semanas.add(actual);
+        if (completo) semanas.add(actual - 1);
+      }
+      for (const n of [...semanas].sort((a, b) => a - b)) await sincronizarSemana(gh, n);
+      await D.setMeta('ultimaSync', Date.now());
+      ponerEstado(D.hayPendientes() ? 'pendiente' : 'ok');
+      return true;
+    } catch (e) {
+      console.warn('Sincronización:', e);
+      if (e.tipo === 'token') ponerEstado('token', e.message);
+      else if (e.tipo === 'red' || !navigator.onLine) ponerEstado('offline', e.message);
+      else ponerEstado('error', e.message);
+      return false;
+    }
+  })();
+  try {
+    return await enCurso;
+  } finally {
+    enCurso = null;
+    if (repetir) {
+      repetir = false;
+      programada();
+    }
+  }
+}
+
+/** Baja, fusiona y sube los registros de una semana. Nunca pierde un registro. */
+async function sincronizarSemana(gh, n) {
+  const ruta = `registros/semana-${n}.json`;
+  for (let intento = 1; intento <= REINTENTOS; intento++) {
+    const contador = D.contadorSucia(n);
+    const remoto = await gh.leer(ruta);
+    let remotos = [];
+    if (remoto) {
+      const p = parsearJSON(remoto.texto);
+      if (!p.ok || !Array.isArray(p.datos.registros)) throw new Error(`${ruta} en GitHub está dañado; no lo sobrescribo`);
+      remotos = p.datos.registros;
+    }
+    const locales = D.registrosSemana(n);
+    const { fusion, ganaRemoto, ganaLocal } = fusionar(locales, remotos);
+    await D.aplicarRemotos(ganaRemoto);
+    if (!ganaLocal.length) {
+      await D.limpiarSucia(n, contador);
+      return;
+    }
+    try {
+      await gh.escribir(ruta, serializarSemana(n, fusion), remoto ? remoto.sha : null, `App: registros semana ${n}`);
+      await D.limpiarSucia(n, contador);
+      return;
+    } catch (e) {
+      if (e.tipo !== 'conflicto' || intento === REINTENTOS) throw e;
+      // Otro dispositivo escribió a la vez: esperamos un poco, volvemos a bajar y fusionamos.
+      await new Promise((r) => setTimeout(r, 400 * intento + Math.random() * 400));
+    }
+  }
+}
+
+/** Comprueba planes/actual.json, la dieta y el historial. */
+async function comprobarContenido(gh) {
+  const act = await gh.leer('planes/actual.json');
+  if (act) {
+    const p = parsearJSON(act.texto);
+    if (p.ok && Number.isInteger(p.datos.semana)) {
+      const { semana, archivo } = p.datos;
+      const yaLoTengo = D.plan(semana) && D.getMeta(`sha:${archivo}`);
+      const r = await gh.leer(archivo);
+      if (r && (!yaLoTengo || D.getMeta(`sha:${archivo}`) !== r.sha)) {
+        const pp = parsearJSON(r.texto);
+        const v = pp.ok ? validarPlan(pp.datos) : { ok: false, errores: [pp.error] };
+        if (v.ok) {
+          const anterior = D.numPlanActual();
+          await D.guardarPlan(pp.datos, { actual: true });
+          await D.setMeta(`sha:${archivo}`, r.sha);
+          if (anterior !== semana) emitir('aviso', { texto: `Semana ${semana} cargada`, tipo: 'ok' });
+          else if (yaLoTengo) emitir('aviso', { texto: `Plan de la semana ${semana} actualizado`, tipo: 'ok' });
+        } else {
+          emitir('aviso', { texto: `El plan de la semana ${semana} en GitHub no es válido: ${v.errores[0]}`, tipo: 'error' });
+        }
+      } else if (D.numPlanActual() !== semana && D.plan(semana)) {
+        await D.ponerPlanActual(semana);
+      }
+    }
+  }
+
+  const dieta = await gh.leer('contenido/dieta.json');
+  if (dieta && D.getMeta('sha:dieta') !== dieta.sha) {
+    const p = parsearJSON(dieta.texto);
+    if (p.ok && validarDieta(p.datos).ok) {
+      await D.guardarDieta(p.datos);
+      await D.setMeta('sha:dieta', dieta.sha);
+    }
+  }
+
+  if (!D.getHistorial() || !D.getMeta('sha:historial')) {
+    const hist = await gh.leer('historial/historial-inicial.json');
+    if (hist) {
+      const p = parsearJSON(hist.texto);
+      if (p.ok) {
+        await D.guardarHistorial(p.datos);
+        await D.setMeta('sha:historial', hist.sha);
+      }
+    }
+  }
+}
+
+/** Prueba la conexión con la configuración dada (sin guardarla). */
+export async function probarConexion(c) {
+  const gh = crearCliente({ owner: c.owner, repo: c.repo, token: c.token, apiBase: c.apiBase || undefined });
+  const info = await gh.probar();
+  const act = await gh.leer('planes/actual.json');
+  let semana = null;
+  if (act) {
+    const p = parsearJSON(act.texto);
+    if (p.ok) semana = p.datos.semana;
+  }
+  return { privado: info.private, nombre: info.full_name, semana };
+}
+
+/** Escribe un archivo de texto en el repo de datos (resúmenes, planes importados…). */
+export async function subirArchivo(ruta, texto, mensajeCommit) {
+  const gh = cliente();
+  for (let intento = 1; intento <= REINTENTOS; intento++) {
+    const actual = await gh.leer(ruta);
+    if (actual && actual.texto === texto) return;
+    try {
+      await gh.escribir(ruta, texto, actual ? actual.sha : null, mensajeCommit);
+      return;
+    } catch (e) {
+      if (e.tipo !== 'conflicto' || intento === REINTENTOS) throw e;
+    }
+  }
+}
+
+export function iniciarSync() {
+  escuchar('registro-local', () => programar());
+  window.addEventListener('online', () => sincronizar({ completo: true }));
+  window.addEventListener('offline', () => ponerEstado(D.hayToken() ? 'offline' : 'local'));
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') vaciar();
+    else {
+      const ult = D.getMeta('ultimaSync') || 0;
+      sincronizar({ completo: Date.now() - ult > 60_000 });
+    }
+  });
+  window.addEventListener('pagehide', vaciar);
+  // Comprobación periódica mientras la app está abierta (cambios del otro dispositivo).
+  setInterval(() => {
+    if (document.visibilityState === 'visible') sincronizar();
+  }, 90_000);
+  recalcularEstado();
+}
