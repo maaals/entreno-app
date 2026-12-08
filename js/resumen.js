@@ -2,6 +2,7 @@
 // Función pura: recibe el plan normalizado y los registros de la semana.
 import { fmtNum, fmtRango, fmtFechaCorta, diaCorto, mmss, sumarDias, hoyISO } from './util.js';
 import { ids, esquemaCarrera, calendarioEfectivo } from './plan.js';
+import { lineaActividad, nombreTipo, esCarrera, carreraDe } from './strava.js';
 import { sugerencia, pesoUsado } from './progresion.js';
 
 const sinParentesis = (s) => s.replace(/\s*\([^)]*\)\s*$/, '');
@@ -70,9 +71,11 @@ function lineaCarrera(b, r) {
 /**
  * @param plan plan normalizado
  * @param regs registros de la semana (array)
+ * @param strava actividades del reloj de la semana (array, opcional)
  * @returns texto del resumen
  */
-export function generarResumen(plan, regs) {
+export function generarResumen(plan, regs, strava = []) {
+  const usadas = new Set(); // actividades del reloj ya colocadas en una sesión
   const R = new Map(regs.map((r) => [r.id, r]));
   const g = (id) => R.get(id) || null;
   const sem = plan.semana;
@@ -158,9 +161,19 @@ export function generarResumen(plan, regs) {
         }
       } else if (b.tipo === 'carrera') {
         const rc = g(ids.carrera(sem, s.id, b.id));
+        const fechaC = (rc && rc.fecha) || i.fecha;
+        const delReloj = (rc && rc.strava_id && strava.find((a) => a.id === rc.strava_id)) || (fechaC ? carreraDe(strava.filter((a) => !usadas.has(a.id)), fechaC) : null);
         if (rc) {
           L.push(lineaCarrera(b, rc));
+          if (delReloj) {
+            usadas.add(delReloj.id);
+            L.push(`- Reloj (${b.titulo}): ${lineaActividad(delReloj)}`);
+          }
           if (rc.ronchas) alertas.push(`${fmtFechaCorta(rc.fecha || i.fecha)} ${s.id} (${b.titulo}): ronchas, hinchazón o dificultad para respirar`);
+        } else if (delReloj) {
+          // no lo apuntó en la app, pero el reloj registró una carrera ese día
+          usadas.add(delReloj.id);
+          L.push(`- ${b.titulo}: sin registrar en la app · reloj: ${lineaActividad(delReloj)}`);
         } else noHecho.push(b.titulo);
       } else if (b.tipo === 'estaciones') {
         const tiempos = b.estaciones
@@ -181,6 +194,11 @@ export function generarResumen(plan, regs) {
       }
     }
     L.push(...extra);
+    // Resto de actividades del reloj de ese día (p. ej. la de fuerza): duración y pulso
+    for (const a of strava.filter((x) => x.fecha === i.fecha && !usadas.has(x.id) && !esCarrera(x))) {
+      usadas.add(a.id);
+      L.push(`- Reloj (${nombreTipo(a.tipo).toLowerCase()}): ${lineaActividad(a)}`);
+    }
     if (r && r.masDura) L.push(`- Más dura: ${minuscula(r.masDura)}`);
     const esp = r && r.espalda;
     if (esp && esp.nivel != null) {
@@ -194,6 +212,13 @@ export function generarResumen(plan, regs) {
         alertas.push(`${fmtFechaCorta(i.fecha)} ${s.id}: ${q.join(', ')}`);
       }
     } else L.push('- Espalda: sin chequeo');
+  }
+
+  // Actividades del reloj fuera de las sesiones (carreras sueltas, caminatas…)
+  const sueltas = strava.filter((a) => !usadas.has(a.id)).sort((a, b) => (a.fecha + a.hora < b.fecha + b.hora ? -1 : 1));
+  if (sueltas.length) {
+    L.push('');
+    L.push(`Otras actividades (reloj): ${sueltas.map((a) => `${diaCorto(a.fecha)} ${nombreTipo(a.tipo).toLowerCase()} ${lineaActividad(a)}`).join('; ')}`);
   }
 
   // Pie

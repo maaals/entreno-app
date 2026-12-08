@@ -85,6 +85,11 @@ export async function sincronizar({ completo = false } = {}) {
         if (completo) semanas.add(actual - 1);
       }
       for (const n of [...semanas].sort((a, b) => a - b)) await sincronizarSemana(gh, n);
+      // Actividades del reloj (Strava): semana actual siempre; la anterior en la completa
+      if (ref) {
+        const actual = semanaDeFecha(ref, hoyISO());
+        for (const n of completo ? [actual - 1, actual] : [actual]) await sincronizarStrava(gh, n);
+      }
       await D.setMeta('ultimaSync', Date.now());
       ponerEstado(D.hayPendientes() ? 'pendiente' : 'ok');
       return true;
@@ -157,6 +162,25 @@ async function sincronizarSemana(gh, n) {
   }
 }
 
+/** Baja strava/semana-N.json si ha cambiado. Si falla, no estropea el resto de la sincronización. */
+async function sincronizarStrava(gh, n, sha = null) {
+  const ruta = `strava/semana-${n}.json`;
+  if (sha && D.getMeta(`sha:${ruta}`) === sha) return false;
+  try {
+    const r = await gh.leer(ruta);
+    if (!r || D.getMeta(`sha:${ruta}`) === r.sha) return false;
+    const p = parsearJSON(r.texto);
+    if (!p.ok || !Array.isArray(p.datos.actividades)) return false;
+    await D.guardarStrava({ semana: n, actividades: p.datos.actividades });
+    await D.setMeta(`sha:${ruta}`, r.sha);
+    return true;
+  } catch (e) {
+    if (e.tipo === 'token' || e.tipo === 'red') throw e;
+    console.warn('Strava:', e);
+    return false;
+  }
+}
+
 /** Comprueba planes/actual.json, la dieta y el historial. */
 async function comprobarContenido(gh) {
   const act = await gh.leer('planes/actual.json');
@@ -215,7 +239,7 @@ export async function sincronizarHistorico({ forzar = false } = {}) {
   try {
     const gh = cliente();
     await verificarRepo(gh);
-    const [planes, registros] = await Promise.all([gh.listar('planes'), gh.listar('registros')]);
+    const [planes, registros, strava] = await Promise.all([gh.listar('planes'), gh.listar('registros'), gh.listar('strava')]);
     let cambios = false;
     for (const f of planes) {
       const m = /^semana-(\d+)\.json$/.exec(f.name);
@@ -233,6 +257,10 @@ export async function sincronizarHistorico({ forzar = false } = {}) {
       if (!m || D.getMeta(`sha:${f.path}`) === f.sha) continue;
       await sincronizarSemana(gh, Number(m[1]));
       cambios = true;
+    }
+    for (const f of strava) {
+      const m = /^semana-(\d+)\.json$/.exec(f.name);
+      if (m && (await sincronizarStrava(gh, Number(m[1]), f.sha))) cambios = true;
     }
     historicoHecho = true;
     return cambios;

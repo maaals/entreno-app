@@ -8,6 +8,7 @@ import { plegable, pedirMotivo, dialogo, confirmar, toast, alertaSalud } from '.
 import { bloqueEjercicios } from './fuerza.js';
 import { bloqueCarrera, hayTemporizadorEnMarcha } from './carrera.js';
 import { bloqueTexto, bloqueEstaciones, bloqueCircuito } from './hyrox.js';
+import { seccionReloj, carreraDelDia } from './reloj.js';
 import { navegar } from '../app.js';
 
 let fechaSel = null;
@@ -57,7 +58,7 @@ function render() {
     plan ? avisosPlan(plan) : null,
     pesoYHabitos(fecha, semana, ref)
   );
-  const principal = h('div', { class: 'hoy-principal' }, plan ? sesionDelDia(plan, fecha) : null);
+  const principal = h('div', { class: 'hoy-principal' }, plan ? sesionDelDia(plan, fecha) : null, relojDelDia(plan, fecha));
   contenedor.append(h('div', { class: 'hoy-rejilla' }, lateral, principal));
   window.scrollTo(0, scrollY);
 }
@@ -223,6 +224,15 @@ function mediaSemana(semana) {
 }
 
 // ---------------- sesión ----------------
+
+/** Actividades del reloj de ese día; la carrera que ya sale dentro de la sesión no se repite. */
+function relojDelDia(plan, fecha) {
+  const sid = plan ? sesionDeFecha(plan, fecha) : null;
+  const ses = sid ? sesionPorId(plan, sid) : null;
+  const tieneCarrera = ses && ses.bloques.some((b) => b.tipo === 'carrera');
+  const c = tieneCarrera ? carreraDelDia(fecha) : null;
+  return seccionReloj(fecha, { excluir: c ? [c.id] : [] });
+}
 
 function sesionDelDia(plan, fecha) {
   const dia = D.registro(ids.dia(fecha));

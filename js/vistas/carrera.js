@@ -5,6 +5,7 @@ import { ids, fasesCarrera, calcularTemporizador, esquemaCarrera, minutosCarrera
 import { pitar, desbloquear } from '../sonido.js';
 import { segmentado, confirmar, alertaSalud } from '../ui.js';
 import { guardarEnSesion } from './comun.js';
+import { carreraDelDia, tarjetaActividad } from './reloj.js';
 
 const claveTimer = (id) => `timer:${id}`;
 
@@ -90,8 +91,18 @@ export function bloqueCarrera(ctx, b) {
     );
     const notas = h('textarea', { class: 'input', rows: 2, placeholder: 'Notas', onchange: () => guardar({ notas: notas.value.trim() }) }, reg.notas || '');
 
+    // La carrera del reloj de ese día (llega por Strava unas horas después)
+    const delReloj = carreraDelDia(reg.fecha || ctx.fecha);
+    const usar = async (a) => {
+      const cambios = { distancia_km: a.distancia_km, tiempo_s: a.tiempo_total_s, strava_id: a.id };
+      if (reg.minutos == null) cambios.minutos = Math.round(a.tiempo_mov_s / 60);
+      await guardar(cambios);
+      rehacer();
+    };
+
     return h('div', { class: 'carrera-form' },
       h('h4', null, 'Registro'),
+      delReloj ? tarjetaActividad(delReloj, { usar: reg.strava_id === delReloj.id ? null : usar }) : null,
       h('div', { class: 'campo' }, h('span', { class: 'lbl' }, '¿Completada?'),
         segmentado([{ valor: 'si', texto: 'Sí' }, { valor: 'parcial', texto: 'Parcial' }, { valor: 'no', texto: 'No' }], reg.completado, (v) => guardar({ completado: v }))),
       h('div', { class: 'rejilla-2' },

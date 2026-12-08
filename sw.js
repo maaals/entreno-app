@@ -1,7 +1,7 @@
 // Service worker: guarda la app (no los datos) para que abra sin conexión.
 // Al cambiar cualquier archivo de la app, sube VERSION: la app avisará «Nueva versión disponible».
 // Los datos van aparte (IndexedDB + GitHub); las llamadas a api.github.com no pasan por aquí.
-const VERSION = 'entreno-v7';
+const VERSION = 'entreno-v9';
 
 const ARCHIVOS = [
   './',
@@ -26,6 +26,7 @@ const ARCHIVOS = [
   'js/pwa.js',
   'js/resumen.js',
   'js/sonido.js',
+  'js/strava.js',
   'js/sync.js',
   'js/ui.js',
   'js/util.js',
@@ -38,6 +39,7 @@ const ARCHIVOS = [
   'js/vistas/hoy.js',
   'js/vistas/hyrox.js',
   'js/vistas/progreso.js',
+  'js/vistas/reloj.js',
   'js/vistas/semana.js',
 ];
 

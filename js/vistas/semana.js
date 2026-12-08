@@ -149,7 +149,7 @@ function cierre(plan) {
   async function generar() {
     // Antes de generar, intento traer lo último del otro dispositivo.
     if (D.hayToken()) await S.sincronizar();
-    const texto = generarResumen(plan, D.registrosSemana(plan.semana));
+    const texto = generarResumen(plan, D.registrosSemana(plan.semana), D.stravaSemana(plan.semana));
     pintarResumen(texto);
     await guardar({ generado: new Date().toISOString() });
     if (D.hayToken()) {
@@ -163,9 +163,12 @@ function cierre(plan) {
     salida.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
-  if (c.generado) pintarResumen(generarResumen(plan, D.registrosSemana(plan.semana)));
+  if (c.generado) pintarResumen(generarResumen(plan, D.registrosSemana(plan.semana), D.stravaSemana(plan.semana)));
+  quitar.push(escuchar('strava', () => {
+    if (c.generado && salida.isConnected) pintarResumen(generarResumen(plan, D.registrosSemana(plan.semana), D.stravaSemana(plan.semana)));
+  }));
   quitar.push(escuchar('registros-remotos', () => {
-    if (c.generado && salida.isConnected) pintarResumen(generarResumen(plan, D.registrosSemana(plan.semana)));
+    if (c.generado && salida.isConnected) pintarResumen(generarResumen(plan, D.registrosSemana(plan.semana), D.stravaSemana(plan.semana)));
   }));
 
   const form = h('div', null,

@@ -28,12 +28,24 @@ function ticks(min, max, n = 4, pasos = [1, 2, 2.5, 5, 10], pasoMin = 0) {
   return out;
 }
 
+/** Marcas con pasos absolutos (p. ej. tiempos: 5 s, 10 s, 30 s, 1 min…). */
+function ticksAbs(min, max, pasos, n = 4) {
+  if (min === max) {
+    min -= pasos[0] * 2;
+    max += pasos[0] * 2;
+  }
+  const paso = pasos.find((p) => p >= (max - min) / n) || pasos[pasos.length - 1];
+  const out = [];
+  for (let v = Math.floor(min / paso) * paso; v <= Math.ceil(max / paso) * paso + paso / 2; v += paso) out.push(v);
+  return out;
+}
+
 /**
  * Gráfica de líneas/puntos o de barras.
  * opts = {
  *   tipo: 'linea' | 'barras',
  *   series: [{ nombre, clase, linea: bool, puntos: bool, datos: [{x, y, etiqueta?, info?, clase?}] }],
- *   fmtX(x), fmtY(y), titulo, desdeCero, pasoMin (paso mínimo del eje Y), bandas: [{x0, x1, texto}], alto, invertida (menos es mejor)
+ *   fmtX(x), fmtY(y), titulo, desdeCero, pasoMin (paso mínimo del eje Y), pasosY (pasos absolutos permitidos), bandas: [{x0, x1, texto}], alto, invertida (menos es mejor)
  * }
  */
 export function grafica(opts) {
@@ -82,7 +94,7 @@ export function grafica(opts) {
       xmax += 1;
     }
     // recuentos y minutos (desde cero): pasos redondos, sin 2,5
-    const yt = opts.desdeCero ? ticks(0, Math.max(...ys), 4, [1, 2, 5, 10], opts.pasoMin) : ticks(Math.min(...ys), Math.max(...ys), 4, undefined, opts.pasoMin);
+    const yt = opts.pasosY ? ticksAbs(opts.desdeCero ? 0 : Math.min(...ys), Math.max(...ys), opts.pasosY) : opts.desdeCero ? ticks(0, Math.max(...ys), 4, [1, 2, 5, 10], opts.pasoMin) : ticks(Math.min(...ys), Math.max(...ys), 4, undefined, opts.pasoMin);
     const ymin = yt[0];
     const ymax = yt[yt.length - 1];
     const X = (x) => m.l + ((x - xmin) / (xmax - xmin)) * iw;
@@ -91,7 +103,7 @@ export function grafica(opts) {
     const svg = s('svg', { width: w, height: alto, viewBox: `0 0 ${w} ${alto}`, role: 'img', 'aria-label': opts.titulo || 'Gráfica' });
     // bandas (p. ej. semanas de descarga)
     for (const b of opts.bandas || []) {
-      if (b.x1 < xmin || b.x0 > xmax) continue;
+      if (b.x1 <= xmin || b.x0 >= xmax) continue;
       const x0 = X(Math.max(b.x0, xmin));
       const x1 = X(Math.min(b.x1, xmax));
       svg.append(s('rect', { class: 'banda', x: x0, y: m.t, width: Math.max(2, x1 - x0), height: ih }),

@@ -14,6 +14,7 @@ let historial = null;
 let sucias = {}; // semana → contador de cambios pendientes de subir
 let meta = {}; // shas remotos, última sincronización…
 let locales = {}; // temporizadores y cronómetros en marcha
+const strava = new Map(); // semana → [actividades] (las trae la tarea automática a strava/semana-N.json)
 
 export async function iniciar() {
   const [cfg, regs, act, d, hist, suc, met, claves, loc] = await Promise.all([
@@ -39,6 +40,22 @@ export async function iniciar() {
   const clavesPlan = claves.filter((k) => typeof k === 'string' && k.startsWith('plan:'));
   const crudos = await Promise.all(clavesPlan.map((k) => db.kvGet(k)));
   for (const p of crudos) if (p) planes.set(p.semana, normalizarPlan(p));
+  const clavesStrava = claves.filter((k) => typeof k === 'string' && k.startsWith('strava:'));
+  const sv = await Promise.all(clavesStrava.map((k) => db.kvGet(k)));
+  for (const x of sv) if (x) strava.set(x.semana, x.actividades || []);
+}
+
+// ---------- Strava (solo lectura: lo escribe la tarea automática del repo de datos) ----------
+export const stravaSemana = (n) => strava.get(n) || [];
+export const stravaTodas = () => [...strava.values()].flat();
+export const hayStrava = () => strava.size > 0;
+/** Actividades de un día (opcionalmente solo carreras). */
+export const stravaDeFecha = (fecha, { carreras = false } = {}) =>
+  stravaTodas().filter((a) => a.fecha === fecha && (!carreras || /Run/.test(a.tipo)));
+export async function guardarStrava(datos) {
+  strava.set(datos.semana, datos.actividades || []);
+  await db.kvSet(`strava:${datos.semana}`, { semana: datos.semana, actividades: datos.actividades || [] });
+  emitir('strava', datos.semana);
 }
 
 // ---------- configuración ----------

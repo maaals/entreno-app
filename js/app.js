@@ -108,6 +108,7 @@ async function arrancar() {
   escuchar('planes', () => refrescar());
   escuchar('dieta', () => refrescar());
   escuchar('registros-remotos', () => refrescar());
+  escuchar('strava', () => refrescar());
 
   window.addEventListener('hashchange', () => mostrar(location.hash.slice(1)));
   mostrar(location.hash.slice(1) || 'hoy');

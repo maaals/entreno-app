@@ -6,6 +6,7 @@ import { h, fmtNum, mmss, fmtDiaMes } from '../util.js';
 import { pesoTrabajo } from '../resumen.js';
 import { grafica } from '../graficas.js';
 import { segmentado } from '../ui.js';
+import { esCarrera, fmtRitmo } from '../strava.js';
 
 let ejSel = null;
 let estSel = null;
@@ -231,7 +232,46 @@ function seccionCarrera(ctx) {
     h('h3', { class: 'subtitulo' }, 'Carrera continua más larga'),
     grafica({ tipo: 'barras', titulo: 'Carrera continua más larga por semana', nombreX: 'Semana', desdeCero: true,
       series: [{ nombre: 'Tramo continuo', clase: 'serie-principal', datos: a(larga) }],
-      fmtX: (x, e) => (e ? fmtSemana(x) : `Semana ${x}`), fmtY: (y, e) => (e ? fmtNum(y, 0) : `${fmtNum(y, 1)} min`), alto: 180 })
+      fmtX: (x, e) => (e ? fmtSemana(x) : `Semana ${x}`), fmtY: (y, e) => (e ? fmtNum(y, 0) : `${fmtNum(y, 1)} min`), alto: 180 }),
+    seccionCarrerasReloj(ctx)
+  );
+}
+
+/** Carreras del reloj (Strava): kilómetros por semana y ritmo de cada carrera. */
+function seccionCarrerasReloj(ctx) {
+  const carreras = D.stravaTodas().filter((a) => esCarrera(a) && a.distancia_km > 0).sort((a, b) => (a.fecha < b.fecha ? -1 : 1));
+  if (!carreras.length) {
+    return D.hayStrava() ? null : h('p', { class: 'ayuda' }, 'Cuando conectes Strava, aquí verás los kilómetros y el ritmo que registra tu reloj.');
+  }
+  const km = new Map();
+  for (const a of carreras) {
+    const n = ctx.semanaDeFecha(a.fecha);
+    if (n != null) km.set(n, (km.get(n) || 0) + a.distancia_km);
+  }
+  const total = carreras.reduce((x, a) => x + a.distancia_km, 0);
+  const masLarga = carreras.reduce((m, a) => (a.distancia_km > m.distancia_km ? a : m));
+  return h('div', null,
+    h('h3', { class: 'subtitulo' }, 'Del reloj (Strava)'),
+    h('div', { class: 'cifras' },
+      h('div', null, h('strong', null, `${fmtNum(total, 1)} km`), h('span', null, `en ${carreras.length} ${carreras.length === 1 ? 'carrera' : 'carreras'}`)),
+      h('div', null, h('strong', null, `${fmtNum(masLarga.distancia_km, 2)} km`), h('span', null, `la más larga · ${fmtDiaMes(masLarga.fecha)}`))),
+    h('h3', { class: 'subtitulo' }, 'Kilómetros por semana'),
+    grafica({ tipo: 'barras', titulo: 'Kilómetros por semana (reloj)', nombreX: 'Semana', desdeCero: true,
+      series: [{ nombre: 'Kilómetros', clase: 'serie-principal', datos: [...km].map(([x, y]) => ({ x, y: Math.round(y * 10) / 10 })) }],
+      bandas: ctx.descargas.map((n) => ({ x0: n - 0.5, x1: n + 0.5, texto: 'desc.' })),
+      fmtX: (x, e) => (e ? fmtSemana(x) : `Semana ${x}`), fmtY: (y, e) => (e ? fmtNum(y, 0) : `${fmtNum(y, 1)} km`), alto: 180 }),
+    h('h3', { class: 'subtitulo' }, 'Ritmo medio de cada carrera'),
+    grafica({ titulo: 'Ritmo medio de cada carrera (reloj)', nombreX: 'Fecha', pasosY: [5, 10, 15, 20, 30, 60, 120, 300, 600, 900, 1800, 3600],
+      series: [{ nombre: 'Ritmo', clase: 'serie-principal', linea: true, datos: carreras.filter((a) => a.ritmo_s_km).map((a) => ({
+        x: diaN(a.fecha), y: a.ritmo_s_km, info: `${fmtNum(a.distancia_km, 2)} km${a.fc_media ? ` · FC ${a.fc_media}` : ''}`,
+      })) }],
+      fmtX: (x) => fmtDiaMes(deDiaN(x)), fmtY: (y, e) => (e ? mmss(y) : fmtRitmo(y)),
+      marcasX: (x0, x1, n) => {
+        const k = Math.min(n, 4);
+        return Array.from({ length: k }, (_, i) => Math.round(x0 + ((x1 - x0) * (i + 0.5)) / k));
+      },
+      alto: 180 }),
+    h('p', { class: 'ayuda' }, 'Ritmo en minutos por km: más abajo = más rápido. Las carreras con paseos incluyen los tramos andando.')
   );
 }
 
@@ -267,13 +307,13 @@ function seccionHyrox(ctx, cont) {
       : null,
     grafica({ titulo: 'Mejor tiempo por semana', nombreX: 'Semana',
       series: [{ nombre: estaciones.get(estSel) || 'Estación', clase: 'serie-principal', linea: true, datos: datosEst }],
-      fmtX: (x, e) => (e ? fmtSemana(x) : `Semana ${x}`), fmtY: fmtT, pasoMin: 5, alto: 180, vacio: 'Cronometra esta estación en una sesión de Hyrox para ver su evolución.' }),
+      fmtX: (x, e) => (e ? fmtSemana(x) : `Semana ${x}`), fmtY: fmtT, pasosY: [5, 10, 15, 20, 30, 60, 120, 300, 600, 900, 1800, 3600], alto: 180, vacio: 'Cronometra esta estación en una sesión de Hyrox para ver su evolución.' }),
     h('p', { class: 'ayuda' }, 'Mejor tiempo de la semana. Más abajo = más rápido.'),
     [...circuitos].map(([id, nombre]) => h('div', null,
       h('h3', { class: 'subtitulo' }, `${nombre}: tiempo total`),
       grafica({ titulo: `${nombre}: tiempo total`, nombreX: 'Semana',
         series: [{ nombre, clase: 'serie-principal', linea: true, datos: mejorPorSemana((r) => r.tipo === 'circuito' && r.circuitoId === id, (r) => ((r.rondas || []).length ? r.rondas.reduce((a, b) => a + b, 0) : r.total ?? null)) }],
-        fmtX: (x, e) => (e ? fmtSemana(x) : `Semana ${x}`), fmtY: fmtT, pasoMin: 5, alto: 160, vacio: 'Aún no hay tiempos de este circuito.' })))
+        fmtX: (x, e) => (e ? fmtSemana(x) : `Semana ${x}`), fmtY: fmtT, pasosY: [5, 10, 15, 20, 30, 60, 120, 300, 600, 900, 1800, 3600], alto: 160, vacio: 'Aún no hay tiempos de este circuito.' })))
   );
 }
 

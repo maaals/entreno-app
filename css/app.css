@@ -556,3 +556,14 @@ body.con-descanso #toasts { bottom: calc(var(--tab-alto) + var(--seguro-abajo) +
 }
 .aviso-version span { flex: 1; }
 .aviso-atencion { background: var(--ambar-suave); color: var(--ambar); border-left: 4px solid var(--ambar); padding: 10px 12px; border-radius: 8px; font-weight: 600; }
+
+/* ---------- datos del reloj (Strava) ---------- */
+.reloj { border: 1px solid var(--borde); border-radius: var(--radio-peq); padding: 10px 12px; margin: 8px 0 12px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.reloj-cab { margin: 0; font-weight: 600; }
+.reloj-cab small { color: var(--texto-2); font-weight: 400; }
+.etq-reloj { background: var(--violeta-suave); color: var(--violeta); }
+.reloj-datos { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 6px 12px; width: 100%; }
+.reloj-dato { display: flex; flex-direction: column; }
+.reloj-dato strong { font-family: var(--num); font-size: 1.1rem; font-variant-numeric: tabular-nums; }
+.reloj-dato span { font-size: 0.8rem; color: var(--texto-2); }
+.reloj .plegable, .reloj details { width: 100%; }
