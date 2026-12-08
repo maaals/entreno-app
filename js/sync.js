@@ -299,6 +299,23 @@ export async function subirArchivo(ruta, texto, mensajeCommit) {
   }
 }
 
+/** Borra un archivo del repo de datos si existe (p. ej. un resumen generado por error). */
+export async function borrarArchivo(ruta, mensajeCommit) {
+  const gh = cliente();
+  await verificarRepo(gh);
+  for (let intento = 1; intento <= REINTENTOS; intento++) {
+    const actual = await gh.leer(ruta);
+    if (!actual) return;
+    try {
+      await gh.borrar(ruta, actual.sha, mensajeCommit);
+      return;
+    } catch (e) {
+      if (e.tipo === 'noencontrado') return;
+      if (e.tipo !== 'conflicto' || intento === REINTENTOS) throw e;
+    }
+  }
+}
+
 export function iniciarSync() {
   escuchar('registro-local', () => programar());
   window.addEventListener('online', () => sincronizar({ completo: true }));

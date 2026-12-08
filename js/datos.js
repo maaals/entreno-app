@@ -49,6 +49,8 @@ export async function iniciar() {
 export const stravaSemana = (n) => strava.get(n) || [];
 export const stravaTodas = () => [...strava.values()].flat();
 export const hayStrava = () => strava.size > 0;
+/** [[semana, actividades]] de la más reciente a la más antigua. */
+export const stravaPorSemana = () => [...strava].filter(([, l]) => l.length).sort((a, b) => b[0] - a[0]);
 /** Actividades de un día (opcionalmente solo carreras). */
 export const stravaDeFecha = (fecha, { carreras = false } = {}) =>
   stravaTodas().filter((a) => a.fecha === fecha && (!carreras || /Run/.test(a.tipo)));

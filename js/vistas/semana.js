@@ -4,7 +4,8 @@ import * as S from '../sync.js';
 import { h, hoyISO, sumarDias, fmtFechaCorta, fmtRango, fmtNum, parseNum, escuchar } from '../util.js';
 import { ids, sesionPorId, DIAS } from '../plan.js';
 import { generarResumen } from '../resumen.js';
-import { segmentado, toast, plegable } from '../ui.js';
+import { segmentado, toast, plegable, confirmar } from '../ui.js';
+import { nombreTipo, lineaActividad } from '../strava.js';
 import { sesionDeFecha, estadoDia, pesosSemana, irAFecha } from './hoy.js';
 import { navegar } from '../app.js';
 
@@ -70,6 +71,7 @@ function listaDias(plan) {
       const nHab = Object.values(hab).filter(Boolean).length;
       const r = sid ? D.registro(ids.sesion(plan.semana, sid)) : null;
       const motivo = (dia && dia.noEntreno && dia.motivo) || (r && r.estado === 'no_hecha' && r.motivo) || null;
+      const reloj = D.stravaDeFecha(f);
 
       return h('button', {
         type: 'button', class: `dia-fila ${f === hoy ? 'hoy' : ''}`,
@@ -83,6 +85,7 @@ function listaDias(plan) {
               : null),
           hechasEseDia.length ? h('p', { class: 'dia-extra' }, `También: ${hechasEseDia.map((s) => s.id).join(', ')}`) : null,
           motivo ? h('p', { class: 'dia-extra' }, `Motivo: ${motivo}`) : null,
+          reloj.length ? h('p', { class: 'dia-extra' }, h('span', { class: 'etq etq-reloj' }, 'Reloj'), ` ${reloj.map((a) => `${nombreTipo(a.tipo)} ${lineaActividad(a)}`).join(' · ')}`) : null,
           h('p', { class: 'dia-extra' }, [peso && peso.kg != null ? `${fmtNum(peso.kg)} kg` : null, nHab ? `${nHab} hábitos` : null].filter(Boolean).join(' · '))
         ),
         h('span', { class: `chip-estado est-${est}` }, ETIQUETA[est] || '')
@@ -140,9 +143,10 @@ function cierre(plan) {
       h('div', { class: 'fila-botones' },
         h('button', { type: 'button', class: 'btn primario', onclick: () => copiar(texto, pre) }, 'Copiar'),
         navigator.share ? h('button', { type: 'button', class: 'btn btn-sec', onclick: () => navigator.share({ title: `Cierre semana ${plan.semana}`, text: texto }).catch(() => {}) }, 'Compartir') : null,
-        h('button', { type: 'button', class: 'btn btn-sec', onclick: () => generar() }, 'Regenerar')
+        h('button', { type: 'button', class: 'btn btn-sec', onclick: () => generar() }, 'Regenerar'),
+        h('button', { type: 'button', class: 'btn btn-sec texto-peligro', onclick: borrarResumen }, 'Borrar resumen')
       ),
-      h('p', { class: 'ayuda' }, 'Si corriges algún registro, pulsa «Regenerar».')
+      h('p', { class: 'ayuda' }, 'Si corriges algún registro, pulsa «Regenerar». Si lo generaste sin querer, «Borrar resumen» (tus respuestas del check-in se quedan).')
     );
   };
 
@@ -161,6 +165,24 @@ function cierre(plan) {
       }
     }
     salida.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  async function borrarResumen() {
+    const ok = await confirmar(`¿Borrar el resumen de la semana ${plan.semana}?`,
+      `Se quita de la app${D.hayToken() ? ` y de GitHub (resumenes/semana-${plan.semana}.txt)` : ''}. Tus respuestas del check-in y tus registros no se tocan; puedes volver a generarlo cuando quieras.`,
+      { si: 'Borrar', peligro: true });
+    if (!ok) return;
+    await guardar({ generado: null });
+    if (D.hayToken()) {
+      try {
+        await S.borrarArchivo(`resumenes/semana-${plan.semana}.txt`, `Borrar resumen semana ${plan.semana}`);
+        toast('Resumen borrado', 'ok');
+      } catch (e) {
+        toast(`Borrado en la app, pero no en GitHub: ${e.message}`, 'aviso', 6000);
+      }
+    } else toast('Resumen borrado', 'ok');
+    const cont = salida.closest('main');
+    if (cont) vistaSemana(cont);
   }
 
   if (c.generado) pintarResumen(generarResumen(plan, D.registrosSemana(plan.semana), D.stravaSemana(plan.semana)));

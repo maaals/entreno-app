@@ -132,7 +132,7 @@ button { font: inherit; color: inherit; }
 
 .tabs {
   position: fixed; inset: auto 0 0 0; z-index: 20;
-  display: grid; grid-template-columns: repeat(5, 1fr);
+  display: grid; grid-template-columns: repeat(6, 1fr);
   height: calc(var(--tab-alto) + var(--seguro-abajo));
   padding: 0 var(--seguro-der) var(--seguro-abajo) var(--seguro-izq);
   background: color-mix(in srgb, var(--superficie) 92%, transparent);
@@ -567,3 +567,23 @@ body.con-descanso #toasts { bottom: calc(var(--tab-alto) + var(--seguro-abajo) +
 .reloj-dato strong { font-family: var(--num); font-size: 1.1rem; font-variant-numeric: tabular-nums; }
 .reloj-dato span { font-size: 0.8rem; color: var(--texto-2); }
 .reloj .plegable, .reloj details { width: 100%; }
+
+/* ---------- pestaña Reloj ---------- */
+.reloj-vista { max-width: 760px; margin: 0 auto; }
+.reloj-vista h1 { margin-bottom: 2px; }
+.reloj-intro { margin: 0 0 12px; font-weight: 400; }
+.reloj-semana-cab h2 { margin: 0; font-size: 1.05rem; }
+.reloj-semana-cab .lbl { margin: 2px 0 8px; font-weight: 400; }
+.reloj-fila { border-top: 1px solid var(--borde); }
+.reloj-fila > summary {
+  display: grid; grid-template-columns: 5.2em 1fr auto; gap: 4px 10px; align-items: baseline;
+  padding: 10px 2px; min-height: 44px; cursor: pointer; list-style: none;
+}
+.reloj-fila > summary::-webkit-details-marker { display: none; }
+.reloj-fila > summary::after { content: '›'; color: var(--texto-2); transition: transform .15s; grid-column: 3; grid-row: 1 / span 2; align-self: center; }
+.reloj-fila[open] > summary::after { transform: rotate(90deg); }
+.reloj-fila-fecha { color: var(--texto-2); font-size: 0.85rem; grid-row: 1 / span 2; }
+.reloj-fila-tipo { font-weight: 600; }
+.reloj-fila-datos { color: var(--texto-2); font-size: 0.85rem; font-variant-numeric: tabular-nums; grid-column: 2; }
+.reloj-fila > .reloj { margin-top: 0; }
+.btn.texto-peligro { color: var(--rojo); }

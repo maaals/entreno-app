@@ -115,6 +115,11 @@ export function crearCliente({ owner, repo, token, apiBase = 'https://api.github
       return r.content.sha;
     },
 
+    /** Borra un archivo (sha = su versión actual). */
+    async borrar(path, sha, mensaje) {
+      await peticion('DELETE', `/repos/${owner}/${repo}/contents/${rutaURL(path)}`, { message: mensaje, sha });
+    },
+
     /** Comprueba token y repo. Devuelve info del repo. */
     async probar() {
       try {

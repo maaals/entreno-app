@@ -9,7 +9,7 @@
 //   (await import('./js/datos.js')).guardarConfig({apiBase: location.origin + '/mock-github'})
 
 import { createServer } from 'node:http';
-import { readFile, writeFile, mkdir, readdir, stat } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, readdir, stat, unlink } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { resolve, dirname, extname, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -89,6 +89,21 @@ async function mockGitHub(req, res, ruta) {
     await writeFile(archivo, buf);
     console.log(`  mock PUT ${relDec} (${buf.length} bytes) · ${b.message}`);
     return json(res, actual ? 200 : 201, { content: { path: relDec, sha: shaDe(buf) } });
+  }
+  if (req.method === 'DELETE') {
+    let cuerpo = '';
+    for await (const c of req) cuerpo += c;
+    const b = JSON.parse(cuerpo || '{}');
+    let actual;
+    try {
+      actual = await readFile(archivo);
+    } catch {
+      return json(res, 404, { message: 'Not Found' });
+    }
+    if (b.sha !== shaDe(actual)) return json(res, 409, { message: `${relDec} does not match ${b.sha}` });
+    await unlink(archivo);
+    console.log(`  mock DELETE ${relDec} · ${b.message}`);
+    return json(res, 200, { content: null });
   }
   return json(res, 405, { message: 'Method not allowed' });
 }
