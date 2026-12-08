@@ -1,11 +1,13 @@
 // Datos de Salud del iPhone (sueño, pulso, VFC, pasos) que sube el atajo «Entreno Salud»
-// a salud/AAAA-MM-DD-HHmm.json. Sin DOM ni almacenamiento: lo usan la app y el resumen.
+// a salud/AAAA-MM-DD-NNNN.json. Sin DOM ni almacenamiento: lo usan la app y el resumen.
 //
 // El atajo escribe todos los valores como texto tal cual los da Atajos (p. ej. "71,8", "8.432", vacío si no hay):
-// {"version":1,"fecha":"2026-12-08","hora":"2230","fc_reposo":"58","fc_media":"71,8","fc_min":"49","fc_max":"143",
+// {"version":1,"momento":"2026-12-08T22:30:05+01:00","fc_reposo":"58","fc_media":"71,8","fc_min":"49","fc_max":"143",
 //  "vfc":"42","pasos":"8.432","sueno":"2026-12-07T23:41:00+01:00|2026-12-08T01:10:00+01:00|Básico|Mi Fitness;…"}
+// «momento» es la Fecha actual en ISO 8601 (de ahí salen fecha y hora). También vale el formato anterior: "fecha" + "hora" (HHmm).
+// Nombre del archivo: salud/AAAA-MM-DD-<número aleatorio o HHmm>.json (solo tiene que ser único).
 
-export const NOMBRE_ARCHIVO = /^(\d{4}-\d{2}-\d{2})-(\d{4})\.json$/;
+export const NOMBRE_ARCHIVO = /^(\d{4}-\d{2}-\d{2})-([0-9A-Za-z]{1,12})\.json$/;
 
 /** Número de un texto de Atajos: «71,8», «71.8», «58 lpm», «8.432» (si entero=true, los puntos son de miles). */
 export function numero(v, { entero = false } = {}) {
@@ -70,9 +72,12 @@ export function parsearSalud(texto, nombre = '') {
   }
   if (!d || typeof d !== 'object') return null;
   const m = NOMBRE_ARCHIVO.exec(nombre) || [];
-  const fecha = /^\d{4}-\d{2}-\d{2}$/.test(d.fecha) ? d.fecha : m[1];
+  // «momento» = Fecha actual en ISO 8601 (hora local del iPhone): 2026-12-08T22:30:05+01:00
+  const mo = /^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?/.exec(String(d.momento || '').trim()) || [];
+  const fecha = mo[1] || (/^\d{4}-\d{2}-\d{2}$/.test(d.fecha) ? d.fecha : m[1]);
   if (!fecha) return null;
-  const hora = String(d.hora || m[2] || '').replace(/\D/g, '').padStart(4, '0').slice(0, 4);
+  const hora = mo[2] ? `${mo[2]}${mo[3]}${mo[4] || '00'}`
+    : `${String(d.hora || (/^\d{4}$/.test(m[2] || '') ? m[2] : '') || '').replace(/\D/g, '').padStart(4, '0').slice(0, 4)}00`;
   const redondo = (x) => (x == null ? null : Math.round(x));
   return {
     fecha,

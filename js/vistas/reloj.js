@@ -149,7 +149,7 @@ export function tarjetaSalud(s, { titulo = true } = {}) {
   if (!datos.length) return null;
   return h('div', { class: 'reloj' },
     titulo ? h('p', { class: 'reloj-cab' }, h('span', { class: 'etq etq-salud' }, 'Salud'), ` ${fmtFechaCorta(s.fecha)}`,
-      h('small', null, ` · leído a las ${s.hora.slice(0, 2)}:${s.hora.slice(2)}`)) : null,
+      h('small', null, ` · leído a las ${s.hora.slice(0, 2)}:${s.hora.slice(2, 4)}`)) : null,
     z ? h('p', { class: 'salud-noche' }, `${nombreNoche(s.fecha).replace(/^./, (c) => c.toUpperCase())}: ${fmtHoraISO(z.inicio)} → ${fmtHoraISO(z.fin)}`) : null,
     h('div', { class: 'reloj-datos' }, datos));
 }
@@ -160,7 +160,7 @@ export function seccionSaludDia(fecha) {
   if (!t) return null;
   const s = D.saludDe(fecha);
   return h('section', { class: 'tarjeta' }, h('h3', null, 'Sueño y pulso (Salud)'), t,
-    fecha === hoyISO() ? h('p', { class: 'ayuda' }, `Leído a las ${s.hora.slice(0, 2)}:${s.hora.slice(2)}; los pasos y el pulso del día se completan en la siguiente lectura.`) : null);
+    fecha === hoyISO() ? h('p', { class: 'ayuda' }, `Leído a las ${s.hora.slice(0, 2)}:${s.hora.slice(2, 4)}; los pasos y el pulso del día se completan en la siguiente lectura.`) : null);
 }
 
 function seccionSalud() {

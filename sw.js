@@ -1,7 +1,7 @@
 // Service worker: guarda la app (no los datos) para que abra sin conexión.
 // Al cambiar cualquier archivo de la app, sube VERSION: la app avisará «Nueva versión disponible».
 // Los datos van aparte (IndexedDB + GitHub); las llamadas a api.github.com no pasan por aquí.
-const VERSION = 'entreno-v11';
+const VERSION = 'entreno-v12';
 
 const ARCHIVOS = [
   './',
