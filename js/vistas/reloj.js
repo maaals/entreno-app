@@ -1,8 +1,10 @@
 // Datos del reloj que llegan por Strava (solo lectura).
 import * as D from '../datos.js';
 import * as S from '../sync.js';
-import { h, fmtNum, mmss, fmtFechaCorta, fmtRango, sumarDias } from '../util.js';
-import { plegable } from '../ui.js';
+import { h, fmtNum, mmss, fmtFechaCorta, fmtRango, sumarDias, hoyISO, fmtDiaMes } from '../util.js';
+import { plegable, segmentado } from '../ui.js';
+import { grafica } from '../graficas.js';
+import { fmtHorasMin, fmtHoraISO, fmtMiles, mediasSalud } from '../salud.js';
 import { nombreTipo, esCarrera, fmtRitmo, fmtDuracion, carreraDe, lineaActividad } from '../strava.js';
 
 /** La carrera del reloj que corresponde a un día (la más larga si hay varias). */
@@ -71,13 +73,21 @@ function totales(lista) {
   return { n: lista.length, km, seg, kcal };
 }
 
+let parte = 'actividades';
+
 function pintarReloj(cont) {
-  const semanas = D.stravaPorSemana();
-  const todas = semanas.flatMap(([, l]) => l);
   const cab = [
     h('h1', null, 'Reloj'),
-    h('p', { class: 'lbl reloj-intro' }, 'Lo que tu reloj sube a Strava (Mi Fitness → Strava → aquí). Se actualiza cada 2 horas.'),
+    segmentado([{ valor: 'actividades', texto: 'Actividades' }, { valor: 'salud', texto: 'Sueño y pulso' }], parte,
+      (v) => { parte = v; pintarReloj(cont); }, { clase: 'pestañas-progreso', etiqueta: 'Qué ver' }),
   ];
+  if (parte === 'salud') {
+    cont.replaceChildren(h('div', { class: 'reloj-vista' }, cab, seccionSalud()));
+    return;
+  }
+  cab.push(h('p', { class: 'lbl reloj-intro' }, 'Lo que tu reloj sube a Strava (Mi Fitness → Strava → aquí). Se actualiza cada 2 horas.'));
+  const semanas = D.stravaPorSemana();
+  const todas = semanas.flatMap(([, l]) => l);
   if (!todas.length) {
     cont.replaceChildren(h('div', { class: 'reloj-vista' }, cab,
       h('div', { class: 'vacio' }, h('h2', null, 'Aún no ha llegado nada'),
@@ -97,7 +107,7 @@ function pintarReloj(cont) {
         stat(t.seg >= 36000 ? `${Math.round(t.seg / 3600)} h` : horasMin(t.seg), 'en movimiento'),
         t.km ? stat(`${fmtNum(t.km, 1)} km`, 'corriendo') : null,
         t.kcal ? stat(Math.round(t.kcal).toLocaleString('es-ES'), 'kcal') : null)),
-    sinPulso ? h('div', { class: 'aviso-info' }, 'Ninguna actividad trae pulso: Mi Fitness no lo está enviando a Strava, así que la app no puede mostrar la frecuencia cardiaca.') : null,
+    sinPulso ? h('div', { class: 'aviso-info' }, 'Ninguna actividad trae pulso: Mi Fitness no lo envía a Strava. El pulso del día y el sueño llegan desde Salud del iPhone, en «Sueño y pulso».') : null,
     semanas.map(([n, lista]) => {
       const ts = totales(lista);
       const ord = [...lista].sort((a, b) => (a.fecha + a.hora < b.fecha + b.hora ? 1 : -1));
@@ -113,4 +123,95 @@ function pintarReloj(cont) {
           tarjetaActividad(a))));
     })
   ));
+}
+
+// ---------------- Sueño y pulso (Salud del iPhone) ----------------
+
+const diaN = (f) => Math.round(Date.UTC(...f.split('-').map((n, i) => (i === 1 ? n - 1 : +n))) / 86400000);
+const deDiaN = (n) => new Date(n * 86400000).toISOString().slice(0, 10);
+const nombreNoche = (f) => `noche del ${fmtFechaCorta(sumarDias(f, -1)).split(' ')[0]} al ${fmtFechaCorta(f)}`;
+
+/** Tarjeta de un día: sueño de la noche anterior, pulso en reposo, VFC y pasos. */
+export function tarjetaSalud(s, { titulo = true } = {}) {
+  if (!s) return null;
+  const dato = (v, t) => h('div', { class: 'reloj-dato' }, h('strong', null, v), h('span', null, t));
+  const z = s.sueno;
+  const datos = [
+    z ? dato(fmtHorasMin(z.dormido_s), 'dormido') : null,
+    z && z.profundo_s ? dato(fmtHorasMin(z.profundo_s), 'profundo') : null,
+    z && z.rem_s ? dato(fmtHorasMin(z.rem_s), 'REM') : null,
+    z && z.despierto_s ? dato(fmtHorasMin(z.despierto_s), 'despierto') : null,
+    s.fc_reposo ? dato(String(s.fc_reposo), 'FC en reposo') : null,
+    s.fc_media ? dato(String(s.fc_media), `FC media${s.fc_min && s.fc_max ? ` (${s.fc_min}-${s.fc_max})` : ''}`) : null,
+    s.vfc ? dato(`${s.vfc} ms`, 'VFC') : null,
+    s.pasos ? dato(fmtMiles(s.pasos), 'pasos') : null,
+  ].filter(Boolean);
+  if (!datos.length) return null;
+  return h('div', { class: 'reloj' },
+    titulo ? h('p', { class: 'reloj-cab' }, h('span', { class: 'etq etq-salud' }, 'Salud'), ` ${fmtFechaCorta(s.fecha)}`,
+      h('small', null, ` · leído a las ${s.hora.slice(0, 2)}:${s.hora.slice(2)}`)) : null,
+    z ? h('p', { class: 'salud-noche' }, `${nombreNoche(s.fecha).replace(/^./, (c) => c.toUpperCase())}: ${fmtHoraISO(z.inicio)} → ${fmtHoraISO(z.fin)}`) : null,
+    h('div', { class: 'reloj-datos' }, datos));
+}
+
+/** Para la pantalla Hoy: los datos de Salud de ese día (si los hay). */
+export function seccionSaludDia(fecha) {
+  const t = tarjetaSalud(D.saludDe(fecha), { titulo: false });
+  if (!t) return null;
+  const s = D.saludDe(fecha);
+  return h('section', { class: 'tarjeta' }, h('h3', null, 'Sueño y pulso (Salud)'), t,
+    fecha === hoyISO() ? h('p', { class: 'ayuda' }, `Leído a las ${s.hora.slice(0, 2)}:${s.hora.slice(2)}; los pasos y el pulso del día se completan en la siguiente lectura.`) : null);
+}
+
+function seccionSalud() {
+  const todas = D.saludTodas();
+  if (!todas.length) {
+    return h('div', { class: 'vacio' }, h('h2', null, 'Aún no hay datos de Salud'),
+      h('p', null, 'Llegan con el atajo «Entreno Salud» del iPhone. Cómo crearlo: Ajustes → Salud del iPhone.'),
+      h('a', { class: 'btn btn-sec', href: '#ajustes' }, 'Ir a Ajustes'));
+  }
+  const ult = todas[todas.length - 1];
+  const ultimos = todas.filter((s) => diaN(s.fecha) > diaN(ult.fecha) - 30);
+  const m7 = mediasSalud(todas.filter((s) => diaN(s.fecha) > diaN(ult.fecha) - 7), { hoy: hoyISO() });
+  const stat = (v, t) => h('div', { class: 'reloj-dato' }, h('strong', null, v), h('span', null, t));
+  const marcas = (x0, x1, n) => {
+    const k = Math.min(n, 4);
+    return Array.from({ length: k }, (_, i) => Math.round(x0 + ((x1 - x0) * (i + 0.5)) / k));
+  };
+  const conSueno = ultimos.filter((s) => s.sueno);
+  const conReposo = ultimos.filter((s) => s.fc_reposo);
+  const conPasos = ultimos.filter((s) => s.pasos);
+  return h('div', null,
+    h('p', { class: 'lbl reloj-intro' }, 'De la app Salud del iPhone (lo que Mi Fitness guarda ahí), con el atajo «Entreno Salud».'),
+    h('section', { class: 'tarjeta' }, h('h2', { class: 'reloj-sub' }, 'Último día'), tarjetaSalud(ult)),
+    h('section', { class: 'tarjeta' },
+      h('h2', { class: 'reloj-sub' }, 'Media de los últimos 7 días'),
+      h('div', { class: 'reloj-datos' },
+        m7.sueno_s ? stat(fmtHorasMin(m7.sueno_s), `sueño (${m7.noches} ${m7.noches === 1 ? 'noche' : 'noches'})`) : null,
+        m7.fc_reposo ? stat(fmtNum(m7.fc_reposo, 0), 'FC en reposo') : null,
+        m7.vfc ? stat(`${fmtNum(m7.vfc, 0)} ms`, 'VFC') : null,
+        m7.pasos ? stat(fmtMiles(m7.pasos), 'pasos al día') : null)),
+    conSueno.length ? h('section', { class: 'tarjeta' }, h('h2', { class: 'reloj-sub' }, 'Horas de sueño'),
+      grafica({ tipo: 'barras', titulo: 'Horas de sueño (últimos 30 días)', nombreX: 'Noche', desdeCero: true, pasoMin: 1,
+        series: [{ nombre: 'Sueño', clase: 'serie-principal', datos: conSueno.map((s) => ({ x: diaN(s.fecha), y: Math.round(s.sueno.dormido_s / 360) / 10, info: `${fmtHoraISO(s.sueno.inicio)} → ${fmtHoraISO(s.sueno.fin)}` })) }],
+        fmtX: (x, e) => (e ? fmtDiaMes(deDiaN(x)) : nombreNoche(deDiaN(x))), fmtY: (y, e) => (e ? `${fmtNum(y, 0)} h` : fmtHorasMin(y * 3600)), marcasX: marcas, alto: 170 })) : null,
+    conReposo.length > 1 ? h('section', { class: 'tarjeta' }, h('h2', { class: 'reloj-sub' }, 'Pulso en reposo'),
+      grafica({ titulo: 'FC en reposo (últimos 30 días)', nombreX: 'Fecha', pasoMin: 1,
+        series: [{ nombre: 'FC en reposo', clase: 'serie-principal', linea: true, datos: conReposo.map((s) => ({ x: diaN(s.fecha), y: s.fc_reposo })) }],
+        fmtX: (x) => fmtDiaMes(deDiaN(x)), fmtY: (y) => `${fmtNum(y, 0)}`, marcasX: marcas, alto: 160 }),
+      h('p', { class: 'ayuda' }, 'Si sube varios días seguidos sin motivo, suele ser cansancio acumulado o que estás incubando algo.')) : null,
+    conPasos.length ? h('section', { class: 'tarjeta' }, h('h2', { class: 'reloj-sub' }, 'Pasos'),
+      grafica({ tipo: 'barras', titulo: 'Pasos (últimos 30 días)', nombreX: 'Día', desdeCero: true,
+        series: [{ nombre: 'Pasos', clase: 'serie-principal', datos: conPasos.map((s) => ({ x: diaN(s.fecha), y: s.pasos })) }],
+        fmtX: (x) => fmtDiaMes(deDiaN(x)), fmtY: (y) => fmtMiles(y), marcasX: marcas, alto: 160 })) : null,
+    h('section', { class: 'tarjeta' },
+      h('h2', { class: 'reloj-sub' }, 'Día a día'),
+      h('table', { class: 'tabla' },
+        h('thead', null, h('tr', null, h('th', null, 'Día'), h('th', { class: 'num-col' }, 'Sueño'), h('th', { class: 'num-col' }, 'Reposo'), h('th', { class: 'num-col' }, 'VFC'), h('th', { class: 'num-col' }, 'Pasos'))),
+        h('tbody', null, [...todas].reverse().slice(0, 21).map((s) => h('tr', null,
+          h('td', { class: 'col-fecha' }, fmtDiaMes(s.fecha)),
+          h('td', { class: 'num-col' }, s.sueno ? fmtHorasMin(s.sueno.dormido_s) : '—'),
+          h('td', { class: 'num-col' }, s.fc_reposo ?? '—'),
+          h('td', { class: 'num-col' }, s.vfc ? `${s.vfc}` : '—'),
+          h('td', { class: 'num-col' }, s.pasos ? fmtMiles(s.pasos) : '—')))))));
 }

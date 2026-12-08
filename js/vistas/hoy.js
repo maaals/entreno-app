@@ -8,7 +8,7 @@ import { plegable, pedirMotivo, dialogo, confirmar, toast, alertaSalud } from '.
 import { bloqueEjercicios } from './fuerza.js';
 import { bloqueCarrera, hayTemporizadorEnMarcha } from './carrera.js';
 import { bloqueTexto, bloqueEstaciones, bloqueCircuito } from './hyrox.js';
-import { seccionReloj, carreraDelDia } from './reloj.js';
+import { seccionReloj, carreraDelDia, seccionSaludDia } from './reloj.js';
 import { navegar } from '../app.js';
 
 let fechaSel = null;
@@ -56,7 +56,8 @@ function render() {
     cuentaAtras(ref, fecha),
     plan ? mensajes(plan) : null,
     plan ? avisosPlan(plan) : null,
-    pesoYHabitos(fecha, semana, ref)
+    pesoYHabitos(fecha, semana, ref),
+    seccionSaludDia(fecha)
   );
   const principal = h('div', { class: 'hoy-principal' }, plan ? sesionDelDia(plan, fecha) : null, relojDelDia(plan, fecha));
   contenedor.append(h('div', { class: 'hoy-rejilla' }, lateral, principal));

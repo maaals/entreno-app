@@ -1,7 +1,7 @@
 // Ajustes: conexión con GitHub, sincronización, importar plan, sonido y tema.
 import * as D from '../datos.js';
 import * as S from '../sync.js';
-import { h, fmtHora, fmtRango, escuchar } from '../util.js';
+import { h, fmtHora, fmtRango, escuchar, fmtFechaCorta } from '../util.js';
 import { validarPlan, validarDieta, parsearJSON, detectarTipo } from '../validador.js';
 import { fusionar } from '../fusion.js';
 import { segmentado, toast, confirmar } from '../ui.js';
@@ -16,6 +16,7 @@ export function vistaAjustes(cont) {
     h('div', { class: 'ajustes' },
       h('h1', null, 'Ajustes'),
       seccionGitHub(),
+      seccionSalud(),
       seccionImportar(),
       seccionCopia(),
       seccionPreferencias(),
@@ -289,6 +290,52 @@ async function importarCopia(texto) {
   for (const n of new Set(ganaRemoto.map((r) => r.semana))) await D.marcarSucia(n);
   if (D.hayToken()) S.programar();
   toast(`Copia importada: ${ganaRemoto.length} registros`, 'ok');
+}
+
+// ---------------- Salud del iPhone (atajo) ----------------
+
+export const PLANTILLA_SALUD = '{"version":1,"fecha":"FECHA","hora":"HORA","fc_reposo":"FCREPOSO","fc_media":"FCMEDIA","fc_min":"FCMIN","fc_max":"FCMAX","vfc":"VFC","pasos":"PASOS","sueno":"SUENO"}';
+
+function seccionSalud() {
+  const c = D.cfg();
+  const url = `https://api.github.com/repos/${c.owner || 'USUARIO'}/${c.repo || 'entreno-datos'}/contents/salud/`;
+  const ult = D.saludTodas().slice(-1)[0];
+  const copiar = async (texto, que) => {
+    try {
+      await navigator.clipboard.writeText(texto);
+      toast(`${que} copiado`, 'ok');
+    } catch {
+      toast('No se pudo copiar: mantén pulsado el texto y cópialo a mano', 'aviso', 5000);
+    }
+  };
+  const codigo = (t) => h('code', { class: 'codigo-copiable' }, t);
+  const paso = (...x) => h('li', null, ...x);
+  const b = (t) => h('strong', null, t);
+  return h('section', { class: 'tarjeta' },
+    h('h2', null, 'Salud del iPhone (sueño y pulso)'),
+    h('p', { class: 'ayuda' }, 'Un atajo del iPhone lee de Salud tu sueño, el pulso (en reposo, medio, mínimo y máximo), la VFC y los pasos, y lo sube a tu repo privado. Lo verás en Reloj → «Sueño y pulso», en Hoy y en el resumen del coach. El token se guarda dentro del atajo, solo en tu iPhone.'),
+    h('p', { class: 'lbl' }, ult ? `Último dato recibido: ${fmtFechaCorta(ult.fecha)} a las ${ult.hora.slice(0, 2)}:${ult.hora.slice(2)}` : 'Aún no ha llegado ningún dato.'),
+    h('div', { class: 'fila-botones' },
+      h('button', { type: 'button', class: 'btn btn-sec btn-peq', onclick: () => copiar(url, 'Dirección') }, 'Copiar dirección'),
+      h('button', { type: 'button', class: 'btn btn-sec btn-peq', onclick: () => copiar(PLANTILLA_SALUD, 'Plantilla') }, 'Copiar plantilla'),
+      D.hayToken() ? h('button', { type: 'button', class: 'btn btn-sec btn-peq', onclick: () => copiar(`Bearer ${D.cfg().token}`, 'Token') }, 'Copiar token') : null),
+    h('details', { class: 'guia-token' }, h('summary', null, 'Cómo crear el atajo (unos 20 minutos, una vez)'),
+      h('p', null, 'Hazlo en el iPhone, alternando entre esta pantalla y la app ', b('Atajos'), '. Atajos → ', b('+'), ' → nombre ', b('Entreno Salud'), '. Añade estas acciones en orden (búscalas en «Buscar acciones»). Cada vez que ponga «→ variable X», añade ', b('Definir variable'), ' con ese nombre.'),
+      h('ol', null,
+        paso(b('Formatear fecha'), ': Fecha actual · Formato de fecha ', b('Personalizado'), ' ', codigo('yyyy-MM-dd'), ' · sin hora → variable ', b('Fecha'), '.'),
+        paso(b('Formatear fecha'), ': Fecha actual · Personalizado ', codigo('HHmm'), ' → variable ', b('Hora'), '.'),
+        paso(b('Buscar muestras de salud'), ': Tipo ', b('Frecuencia cardiaca en reposo'), ' · Fecha de inicio ', b('es hoy'), ' · Ordenar por fecha de inicio, más reciente primero · Límite 1 → variable ', b('FCreposo'), '.'),
+        paso(b('Buscar muestras de salud'), ': ', b('Frecuencia cardiaca'), ' · Fecha de inicio es hoy · sin límite. Después tres ', b('Calcular estadísticas'), ' sobre esas muestras: ', b('Media'), ' → variable ', b('FCmedia'), '; ', b('Mínimo'), ' → ', b('FCmin'), '; ', b('Máximo'), ' → ', b('FCmax'), '. (En la 2.ª y 3.ª, cambia la entrada a «Muestras de salud».)'),
+        paso(b('Buscar muestras de salud'), ': ', b('Variabilidad de la frecuencia cardiaca'), ' · es hoy → ', b('Calcular estadísticas'), ' Media → variable ', b('VFC'), '.'),
+        paso(b('Buscar muestras de salud'), ': ', b('Pasos'), ' · es hoy · ', b('Agrupar por: Día'), ' → ', b('Calcular estadísticas'), ' Suma → variable ', b('Pasos'), '. (Si no ves «Agrupar por», añade el filtro Origen = Mi Fitness para no sumar dos veces reloj e iPhone.)'),
+        paso(b('Buscar muestras de salud'), ': ', b('Análisis del sueño'), ' · ', b('Fecha de finalización es hoy'), ' · sin límite → ', b('Repetir con cada'), '. Dentro, una acción ', b('Texto'), ' con: Elemento de repetición → ', b('Fecha de inicio'), ' (formato ISO 8601, con hora), ', codigo('|'), ', Elemento → ', b('Fecha de finalización'), ' (ISO 8601), ', codigo('|'), ', Elemento → ', b('Valor'), ', ', codigo('|'), ', Elemento → ', b('Origen'), '. Tras «Fin de Repetir»: ', b('Combinar texto'), ' (Resultados de Repetir) con separador personalizado ', codigo(';'), ' → variable ', b('Sueno'), '.'),
+        paso(b('Texto'), ': pega la plantilla (botón «Copiar plantilla») y cambia cada palabra en MAYÚSCULAS por la variable del mismo nombre: FECHA → Fecha, HORA → Hora, FCREPOSO → FCreposo… SUENO → Sueno. Deja las comillas.'),
+        paso(b('Codificar con Base64'), ' (entrada: el Texto) · Mostrar más → Saltos de línea: ', b('Ninguno'), '.'),
+        paso(b('Obtener contenido de URL'), ': URL = pega la dirección («Copiar dirección») y añade detrás ', b('Fecha'), ' ', codigo('-'), ' ', b('Hora'), ' ', codigo('.json'), '. Mostrar más → Método ', b('PUT'), ' · Encabezados: clave ', codigo('Authorization'), ', valor: pega «Copiar token» · Cuerpo de la solicitud ', b('JSON'), ': campo de texto ', codigo('message'), ' = ', codigo('Salud'), ' + Fecha; campo de texto ', codigo('content'), ' = Texto codificado.'),
+        paso('Pulsa ▶. La primera vez te pide permiso para leer Salud: permítelo todo. Abre Entreno y toca «Sincronizado»: lo verás en Reloj → «Sueño y pulso».'),
+        paso('Para que vaya solo: Atajos → ', b('Automatización'), ' → ', b('+'), ' → ', b('Hora del día'), ' 22:30, diariamente → ', b('Ejecutar inmediatamente'), ' → Entreno Salud. Si con el iPhone bloqueado no llega, pon una hora en la que lo sueles usar o lánzalo a mano desde un widget.')
+      ),
+      h('p', { class: 'ayuda' }, 'Si algo falla, ejecuta el atajo a mano y dile a Claude Code «mira por qué no llega Salud».')));
 }
 
 function seccionPreferencias() {

@@ -6,6 +6,7 @@ import { fusionar, serializarSemana } from './fusion.js';
 import { validarPlan, validarDieta, parsearJSON } from './validador.js';
 import { debounce, emitir, escuchar, hoyISO } from './util.js';
 import { semanaDeFecha } from './plan.js';
+import { parsearSalud, NOMBRE_ARCHIVO } from './salud.js';
 
 const ESPERA_MS = 4000; // subir unos segundos después del último cambio
 const REINTENTOS = 5;
@@ -90,6 +91,8 @@ export async function sincronizar({ completo = false } = {}) {
         const actual = semanaDeFecha(ref, hoyISO());
         for (const n of completo ? [actual - 1, actual] : [actual]) await sincronizarStrava(gh, n);
       }
+      // Datos de Salud del iPhone (el atajo sube un archivo nuevo cada vez): solo en la completa
+      if (completo) await sincronizarSalud(gh);
       await D.setMeta('ultimaSync', Date.now());
       ponerEstado(D.hayPendientes() ? 'pendiente' : 'ok');
       return true;
@@ -181,6 +184,29 @@ async function sincronizarStrava(gh, n, sha = null) {
   }
 }
 
+/** Baja los archivos nuevos de salud/ (cada uno se lee una sola vez: el atajo nunca los modifica). */
+async function sincronizarSalud(gh) {
+  try {
+    const vistos = new Set(D.getMeta('salud:vistos') || []);
+    const nuevos = (await gh.listar('salud')).filter((f) => NOMBRE_ARCHIVO.test(f.name) && !vistos.has(f.name))
+      .sort((a, b) => (a.name < b.name ? -1 : 1));
+    if (!nuevos.length) return false;
+    for (const f of nuevos) {
+      const r = await gh.leer(f.path);
+      const lectura = r && parsearSalud(r.texto, f.name);
+      if (lectura) await D.guardarSalud(lectura);
+      else if (r) console.warn('Salud: no entiendo', f.name);
+      vistos.add(f.name);
+    }
+    await D.setMeta('salud:vistos', [...vistos]);
+    return true;
+  } catch (e) {
+    if (e.tipo === 'token' || e.tipo === 'red') throw e;
+    console.warn('Salud:', e);
+    return false;
+  }
+}
+
 /** Comprueba planes/actual.json, la dieta y el historial. */
 async function comprobarContenido(gh) {
   const act = await gh.leer('planes/actual.json');
@@ -234,8 +260,14 @@ async function comprobarContenido(gh) {
  * Solo baja los archivos que han cambiado desde la última vez.
  */
 let historicoHecho = false;
-export async function sincronizarHistorico({ forzar = false } = {}) {
-  if (!D.hayToken() || !navigator.onLine || (historicoHecho && !forzar)) return false;
+let historicoEnCurso = null;
+export function sincronizarHistorico({ forzar = false } = {}) {
+  if (!D.hayToken() || !navigator.onLine || (historicoHecho && !forzar)) return Promise.resolve(false);
+  // Una sola a la vez: las vistas la piden al pintarse y cada dato que llega las vuelve a pintar.
+  if (!historicoEnCurso) historicoEnCurso = historico().finally(() => { historicoEnCurso = null; });
+  return historicoEnCurso;
+}
+async function historico() {
   try {
     const gh = cliente();
     await verificarRepo(gh);
@@ -262,6 +294,7 @@ export async function sincronizarHistorico({ forzar = false } = {}) {
       const m = /^semana-(\d+)\.json$/.exec(f.name);
       if (m && (await sincronizarStrava(gh, Number(m[1]), f.sha))) cambios = true;
     }
+    if (await sincronizarSalud(gh)) cambios = true;
     historicoHecho = true;
     return cambios;
   } catch (e) {

@@ -2,7 +2,7 @@
 import * as D from './datos.js';
 import * as S from './sync.js';
 import { pedirPersistencia } from './db.js';
-import { h, escuchar } from './util.js';
+import { h, escuchar, debounce } from './util.js';
 import { toast } from './ui.js';
 import { restaurarDescanso } from './descanso.js';
 import { iniciarPWA } from './pwa.js';
@@ -110,7 +110,10 @@ async function arrancar() {
   escuchar('planes', () => refrescar());
   escuchar('dieta', () => refrescar());
   escuchar('registros-remotos', () => refrescar());
-  escuchar('strava', () => refrescar());
+  // Llegan muchos de golpe (un archivo por semana o por día): repinto una vez al acabar
+  const refrescarLuego = debounce(() => refrescar(), 200);
+  escuchar('strava', refrescarLuego);
+  escuchar('salud', refrescarLuego);
 
   window.addEventListener('hashchange', () => mostrar(location.hash.slice(1)));
   mostrar(location.hash.slice(1) || 'hoy');

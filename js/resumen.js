@@ -4,6 +4,7 @@ import { fmtNum, fmtRango, fmtFechaCorta, diaCorto, mmss, sumarDias, hoyISO } fr
 import { ids, esquemaCarrera, calendarioEfectivo } from './plan.js';
 import { lineaActividad, nombreTipo, esCarrera, carreraDe } from './strava.js';
 import { sugerencia, pesoUsado } from './progresion.js';
+import { mediasSalud, fmtHorasMin, fmtMiles } from './salud.js';
 
 const sinParentesis = (s) => s.replace(/\s*\([^)]*\)\s*$/, '');
 const minuscula = (s) => (s.length > 1 && s[1] === s[1].toLowerCase() ? s[0].toLowerCase() + s.slice(1) : s);
@@ -74,7 +75,7 @@ function lineaCarrera(b, r) {
  * @param strava actividades del reloj de la semana (array, opcional)
  * @returns texto del resumen
  */
-export function generarResumen(plan, regs, strava = []) {
+export function generarResumen(plan, regs, strava = [], salud = []) {
   const usadas = new Set(); // actividades del reloj ya colocadas en una sesión
   const R = new Map(regs.map((r) => [r.id, r]));
   const g = (id) => R.get(id) || null;
@@ -90,6 +91,15 @@ export function generarResumen(plan, regs, strava = []) {
     const media = pesos.reduce((a, r) => a + r.kg, 0) / pesos.length;
     L.push(`Peso: media ${media.toFixed(1).replace(".", ",")} kg (${pesos.length} ${pesos.length === 1 ? 'registro' : 'registros'}: ${pesos.map((r) => `${diaCorto(r.fecha)} ${r.kg.toFixed(1).replace('.', ',')}`).join(' · ')})`);
   } else L.push('Peso: sin registros');
+
+  // Salud del iPhone (sueño, pulso en reposo, VFC, pasos) de los días de la semana
+  const sal = mediasSalud(salud.filter((s) => s.fecha >= plan.inicio && s.fecha <= plan.fin), { hoy: hoyISO() });
+  const ps = [];
+  if (sal.sueno_s) ps.push(`sueño medio ${fmtHorasMin(sal.sueno_s)} (${sal.noches} ${sal.noches === 1 ? 'noche' : 'noches'})`);
+  if (sal.fc_reposo) ps.push(`FC reposo media ${Math.round(sal.fc_reposo)}`);
+  if (sal.vfc) ps.push(`VFC media ${Math.round(sal.vfc)} ms`);
+  if (sal.pasos) ps.push(`pasos ${fmtMiles(sal.pasos)}/día (${sal.dias_pasos} ${sal.dias_pasos === 1 ? "día" : "días"})`);
+  if (ps.length) L.push(`Salud (reloj): ${ps.join(' · ')}`);
 
   // Estado de cada sesión
   const dias = Array.from({ length: 7 }, (_, i) => sumarDias(plan.inicio, i));

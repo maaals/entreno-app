@@ -2,6 +2,7 @@
 import * as db from './db.js';
 import { ahoraISO, emitir } from './util.js';
 import { normalizarPlan } from './plan.js';
+import { combinarSalud } from './salud.js';
 
 const CONFIG_DEF = { owner: '', repo: 'entreno-datos', token: '', apiBase: '', sonido: true, tema: 'sistema' };
 
@@ -15,6 +16,7 @@ let sucias = {}; // semana → contador de cambios pendientes de subir
 let meta = {}; // shas remotos, última sincronización…
 let locales = {}; // temporizadores y cronómetros en marcha
 const strava = new Map(); // semana → [actividades] (las trae la tarea automática a strava/semana-N.json)
+const salud = new Map(); // fecha → datos de Salud del iPhone (los sube el atajo a salud/)
 
 export async function iniciar() {
   const [cfg, regs, act, d, hist, suc, met, claves, loc] = await Promise.all([
@@ -43,6 +45,22 @@ export async function iniciar() {
   const clavesStrava = claves.filter((k) => typeof k === 'string' && k.startsWith('strava:'));
   const sv = await Promise.all(clavesStrava.map((k) => db.kvGet(k)));
   for (const x of sv) if (x) strava.set(x.semana, x.actividades || []);
+  const clavesSalud = claves.filter((k) => typeof k === 'string' && k.startsWith('salud:'));
+  const sl = await Promise.all(clavesSalud.map((k) => db.kvGet(k)));
+  for (const x of sl) if (x && x.fecha) salud.set(x.fecha, x);
+}
+
+// ---------- Salud del iPhone (solo lectura: lo escribe el atajo «Entreno Salud») ----------
+export const saludDe = (fecha) => salud.get(fecha) || null;
+/** Días con datos, del más antiguo al más reciente. */
+export const saludTodas = () => [...salud.values()].sort((a, b) => (a.fecha < b.fecha ? -1 : 1));
+export const haySalud = () => salud.size > 0;
+/** Añade una lectura del atajo (se combina con la que ya hubiera de ese día). */
+export async function guardarSalud(lectura) {
+  const r = combinarSalud(salud.get(lectura.fecha), lectura);
+  salud.set(r.fecha, r);
+  await db.kvSet(`salud:${r.fecha}`, r);
+  emitir('salud', r.fecha);
 }
 
 // ---------- Strava (solo lectura: lo escribe la tarea automática del repo de datos) ----------
