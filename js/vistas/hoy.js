@@ -208,8 +208,8 @@ function pesoYHabitos(fecha, semana, plan) {
       h('label', { class: 'campo' }, h('span', { class: 'lbl' }, 'Peso de hoy'), h('div', { class: 'con-sufijo' }, inp, h('span', null, 'kg'))),
       media
     ),
-    h('p', { class: 'lbl' }, 'Hábitos'),
-    habitos
+    (plan.habitos || []).length ? h('p', { class: 'lbl' }, 'Hábitos') : null,
+    (plan.habitos || []).length ? habitos : null
   );
 }
 
@@ -280,6 +280,7 @@ function sesionDelDia(plan, fecha) {
 
   const terminada = regSes && (regSes.estado === 'hecha' || regSes.estado === 'parcial');
   const otraFecha = regSes && regSes.fecha && regSes.fecha !== fecha;
+  const conRegistros = regSes || registrosDeSesion(semana, sesion.id).length > 0;
 
   return h('div', { class: 'sesion' },
     h('section', { class: 'tarjeta sesion-cab' },
@@ -292,7 +293,8 @@ function sesionDelDia(plan, fecha) {
       h('div', { class: 'fila-botones' },
         h('button', { type: 'button', class: 'btn btn-sec btn-peq', onclick: () => elegirSesion(plan, fecha) }, 'Cambiar sesión'),
         h('button', { type: 'button', class: 'btn btn-sec btn-peq', onclick: () => noEntreno(plan, fecha) }, 'Hoy no entreno'),
-        h('button', { type: 'button', class: 'btn btn-sec btn-peq', onclick: () => noPude(ctx) }, `No pude hacer ${sesion.id}`)
+        h('button', { type: 'button', class: 'btn btn-sec btn-peq', onclick: () => noPude(ctx) }, `No pude hacer ${sesion.id}`),
+        conRegistros ? h('button', { type: 'button', class: 'btn btn-sec btn-peq', onclick: () => cambiarFecha(ctx) }, 'Cambiar fecha') : null
       )
     ),
     sesion.bloques.map((b) => {
@@ -307,6 +309,39 @@ function sesionDelDia(plan, fecha) {
     }),
     finSesion(ctx, regSes)
   );
+}
+
+/** Todo lo registrado de una sesión (ejercicios, carreras, estaciones… y la propia sesión). */
+function registrosDeSesion(semana, sesionId) {
+  return D.registrosSemana(semana).filter((r) => r.sesionId === sesionId && r.tipo !== 'dia');
+}
+
+/** Cambia el día en que se hizo una sesión ya registrada (si se apuntó en el día equivocado). */
+async function cambiarFecha(ctx) {
+  const { plan, sesion, semana } = ctx;
+  const regs = registrosDeSesion(semana, sesion.id);
+  const regSes = D.registro(ids.sesion(semana, sesion.id));
+  const actual = (regSes && regSes.fecha) || (regs.find((r) => r.fecha) || {}).fecha || ctx.fecha;
+  const dias = Array.from({ length: 7 }, (_, i) => sumarDias(plan.inicio, i));
+  const nueva = await dialogo({
+    titulo: `¿Qué día hiciste ${sesion.id} · ${sesion.nombre}?`,
+    contenido: (cerrar) => h('div', { class: 'pila' },
+      h('p', { class: 'ayuda' }, 'Cambia la fecha de todo lo registrado en esta sesión. Los pesos, repeticiones y tiempos no se tocan.'),
+      dias.map((f) => h('button', { type: 'button', class: `opcion-sesion ${f === actual ? 'actual' : ''}`, disabled: f > hoyISO(), onclick: () => cerrar(f) },
+        h('strong', null, fmtFechaLarga(f).replace(/^./, (c) => c.toUpperCase())), f === actual ? h('em', null, 'fecha actual') : null))),
+    botones: [{ texto: 'Cancelar', valor: null }],
+  });
+  if (!nueva || nueva === actual) return;
+  for (const r of regs) if (r.fecha !== nueva) await D.actualizar(r.id, {}, { fecha: nueva });
+  if (!regSes) await D.actualizar(ids.sesion(semana, sesion.id), { tipo: 'sesion', semana, sesionId: sesion.id }, { fecha: nueva });
+  // Que ese día muestre esta sesión (igual que «Cambiar sesión»), salvo que esté marcado como «no entreno».
+  const diaNuevo = D.registro(ids.dia(nueva));
+  if (!(diaNuevo && diaNuevo.noEntreno) && sesionDeFecha(plan, nueva) !== sesion.id) {
+    await D.actualizar(ids.dia(nueva), { tipo: 'dia', semana, fecha: nueva }, { sesionId: sesion.id });
+  }
+  toast(`${sesion.id} pasa al ${fmtFechaLarga(nueva)}`, 'ok');
+  irAFecha(nueva);
+  render();
 }
 
 async function elegirSesion(plan, fecha) {

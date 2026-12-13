@@ -10,6 +10,7 @@ import { sesionDeFecha, estadoDia, pesosSemana, irAFecha } from './hoy.js';
 import { navegar } from '../app.js';
 
 let semanaSel = null;
+let elegidaAMano = false; // si no, sigue a la semana de hoy (p. ej. cuando llega un plan que faltaba)
 let quitar = [];
 
 export function vistaSemana(cont) {
@@ -22,7 +23,7 @@ export function vistaSemana(cont) {
     return;
   }
   const deHoy = D.planDeFecha(hoyISO());
-  if (semanaSel == null || !D.plan(semanaSel)) semanaSel = (deHoy || actual).semana;
+  if (!elegidaAMano || semanaSel == null || !D.plan(semanaSel)) semanaSel = (deHoy || actual).semana;
   const plan = D.plan(semanaSel);
   const idx = planes.findIndex((p) => p.semana === plan.semana);
   const ant = planes[idx - 1];
@@ -30,6 +31,7 @@ export function vistaSemana(cont) {
 
   const cambiar = (n) => {
     semanaSel = n;
+    elegidaAMano = true;
     vistaSemana(cont);
   };
 
@@ -112,8 +114,8 @@ function cierre(plan) {
   const c = D.registro(id) || {};
   const guardar = (cambios) => D.actualizar(id, base, cambios);
 
-  const escala = (campo, etiqueta) => h('div', { class: 'campo' },
-    h('span', { class: 'lbl' }, etiqueta),
+  const escala = (campo, etiqueta, ayuda) => h('div', { class: 'campo' },
+    h('span', { class: 'lbl' }, etiqueta, h('small', { class: 'lbl-ayuda' }, ` · ${ayuda}`)),
     h('div', { class: 'escala escala-10' }, Array.from({ length: 10 }, (_, i) => i + 1).map((n) =>
       h('button', {
         type: 'button', class: `escala-n neutra ${c[campo] === n ? 'activo' : ''}`, 'aria-pressed': c[campo] === n ? 'true' : 'false',
@@ -197,9 +199,9 @@ function cierre(plan) {
   }));
 
   const form = h('div', null,
-    escala('energia', 'Energía (1-10)'),
-    escala('sueno', 'Sueño (1-10)'),
-    escala('hambre', 'Hambre (1-10)'),
+    escala('energia', 'Energía (1-10)', '1 = fatal · 10 = genial'),
+    escala('sueno', 'Sueño (1-10)', '1 = fatal · 10 = genial'),
+    escala('hambre', 'Hambre (1-10)', '1 = nada de hambre · 10 = muchísima hambre'),
     h('div', { class: 'rejilla-2' }, num('dieta_pct', 'Adherencia a la dieta', '%'), num('comidas_libres', 'Comidas libres', '')),
     h('div', { class: 'aviso-info' }, '📸 Hazte las fotos (frente, perfil y espalda) con la misma luz y a la misma hora.'),
     h('div', { class: 'campo' }, h('span', { class: 'lbl' }, 'Fotos hechas'),

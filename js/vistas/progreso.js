@@ -97,11 +97,19 @@ function seccionPeso(ctx) {
 }
 
 // ---------------- fuerza ----------------
+// Ejercicios añadidos después del historial inicial (que no se modifica).
+const CATALOGO_EXTRA = {
+  'remo-unilateral-mancuerna': { nombre: 'Remo unilateral con mancuerna apoyado en banco', unidad: 'kg por mancuerna', por_lado: true, grupo: 'Espalda' },
+};
+
 function catalogo(ctx) {
-  const cat = { ...(ctx.hist.catalogo || {}) };
-  for (const p of D.listaPlanes()) {
+  const cat = { ...CATALOGO_EXTRA, ...(ctx.hist.catalogo || {}) };
+  // Los planes, del más antiguo al más reciente: la medida que manda es la del último plan que trae el ejercicio
+  // (p. ej. dominadas pasó de «kg de lastre» a repeticiones).
+  for (const p of [...D.listaPlanes()].sort((a, b) => a.semana - b.semana)) {
     for (const s of p.sesiones) for (const b of s.bloques) if (b.tipo === 'ejercicios') for (const e of b.ejercicios) {
       if (!cat[e.id]) cat[e.id] = { nombre: e.nombre, unidad: e.unidad, medida: e.medida, por_lado: e.por_lado, grupo: 'Otros' };
+      else if (e.medida) cat[e.id] = { ...cat[e.id], medida: e.medida };
     }
   }
   return cat;
@@ -116,7 +124,9 @@ function datosEjercicio(ctx, id, info) {
     const [peso, series, reps] = v;
     const y = medida === 'peso_reps' ? peso : reps;
     if (y == null) continue;
-    pts.push({ x: s.semana, y, etiqueta: medida === 'peso_reps' && reps != null ? `${reps}` : '', info: medida === 'peso_reps' ? `${series} × ${reps ?? '?'}` : `${series} series` });
+    // medida «reps» con historial de lastre: el eje son las repeticiones y el lastre va en la etiqueta
+    const lastre = medida === 'reps' && peso > 0 ? `+${fmtNum(peso)}` : '';
+    pts.push({ x: s.semana, y, etiqueta: medida === 'peso_reps' && reps != null ? `${reps}` : lastre, info: medida === 'peso_reps' ? `${series} × ${reps ?? '?'}` : `${series} series${lastre ? ` con ${lastre} kg de lastre` : ''}` });
   }
   const porSemana = new Map();
   for (const r of ctx.regs) {
@@ -131,9 +141,11 @@ function datosEjercicio(ctx, id, info) {
     if (medida === 'segundos') {
       y = Math.max(...hechas.map((x) => x.segundos || 0));
       etiqueta = '';
-    } else if (medida === 'reps' && !hechas.some((x) => x.peso)) {
+    } else if (medida === 'reps') {
+      // siempre repeticiones (la mejor serie); si alguna llevó lastre, se indica en la etiqueta
       y = Math.max(...hechas.map((x) => x.reps || 0));
-      etiqueta = '';
+      const lastre = Math.max(0, ...hechas.map((x) => x.peso || 0));
+      etiqueta = lastre > 0 ? `+${fmtNum(lastre)}` : '';
     } else {
       y = pesoTrabajo({ series: hechas });
       const reps = hechas.filter((x) => x.peso === y).map((x) => x.reps);
@@ -179,13 +191,13 @@ function seccionFuerza(ctx, cont) {
     grafica({
       titulo: `Evolución de ${info.nombre}`,
       nombreX: 'Semana',
-      series: [{ nombre: info.nombre, clase: 'serie-principal', linea: true, etiquetas: medida === 'peso_reps', datos }],
+      series: [{ nombre: info.nombre, clase: 'serie-principal', linea: true, etiquetas: medida !== 'segundos', datos }],
       fmtX: (x, eje) => (eje ? fmtSemana(x) : `Semana ${x}`),
       fmtY: (y, eje) => (eje ? fmtNum(y) : `${fmtNum(y)} ${unidad}`),
       bandas: conDescargas ? [] : bandasDescarga(ctx),
       vacio: 'Sin datos de este ejercicio todavía.',
     }),
-    h('p', { class: 'ayuda' }, medida === 'peso_reps' ? `Peso de trabajo por semana (${unidad}); la etiqueta son las repeticiones.` : medida === 'segundos' ? 'Segundos por serie (el mejor de la semana).' : 'Repeticiones por serie.'),
+    h('p', { class: 'ayuda' }, medida === 'peso_reps' ? `Peso de trabajo por semana (${unidad}); la etiqueta son las repeticiones.` : medida === 'segundos' ? 'Segundos por serie (el mejor de la semana).' : 'Repeticiones de la mejor serie de cada semana; si hubo lastre, la etiqueta dice cuántos kg.'),
     hayDescarga || ctx.descargas.length
       ? h('label', { class: 'check-salud' }, h('input', { type: 'checkbox', checked: conDescargas, onchange: (e) => { conDescargas = e.target.checked; pintar(cont); } }), h('span', null, 'Incluir semanas de descarga'))
       : null

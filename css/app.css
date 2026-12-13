@@ -593,3 +593,6 @@ body.con-descanso #toasts { bottom: calc(var(--tab-alto) + var(--seguro-abajo) +
 .reloj-vista .pestañas-progreso { margin: 8px 0 12px; }
 .codigo-copiable { font-family: var(--mono, ui-monospace, monospace); background: var(--superficie); border: 1px solid var(--borde); border-radius: 6px; padding: 0 5px; user-select: all; -webkit-user-select: all; }
 .col-fecha { white-space: nowrap; }
+.lbl-ayuda { font-weight: 400; font-size: 0.8rem; }
+.opcion-sesion.actual { border-color: var(--acento); }
+.opcion-sesion:disabled { opacity: 0.45; cursor: default; }
