@@ -57,14 +57,16 @@ export function lineaEjercicio(e, reg, { sinSugerencia = false } = {}) {
 
 const rondasTxt = (n) => `${n} ${n === 1 ? 'ronda' : 'rondas'}`;
 
-/** Distancia y tiempo: los del reloj si hay actividad (salvo que los apuntara a mano a propósito). */
+/** Distancia y tiempo apuntados (en cinta el reloj mide de menos); si solo son una copia del reloj, no se repiten. */
 function lineaCarrera(b, r, reloj = null) {
   const est = { si: 'completada', parcial: 'parcial', no: 'no hecha' }[r.completado] || 'sin marcar';
   const p = [`${b.titulo}: ${est}`, esquemaCarrera(b).replace(/ suave/g, '')];
   if (r.minutos != null) p.push(`${r.minutos} min corriendo`);
-  if (!reloj || r.manual) {
-    if (r.distancia_km != null) p.push(`${fmtNum(r.distancia_km)} km`);
-    if (r.tiempo_s != null) p.push(`tiempo ${mmss(r.tiempo_s)}`);
+  const copiaDelReloj = reloj && r.strava_id === reloj.id && !r.manual;
+  if (!copiaDelReloj) {
+    const aMano = reloj ? ' (a mano)' : '';
+    if (r.distancia_km != null) p.push(`${fmtNum(r.distancia_km)} km${aMano}`);
+    if (r.tiempo_s != null) p.push(`tiempo ${mmss(r.tiempo_s)}${aMano}`);
   }
   if (r.sensacion != null) p.push(`sensación ${r.sensacion}/5`);
   if (r.hablar != null) p.push(`podía hablar: ${r.hablar ? 'sí' : 'no'}`);

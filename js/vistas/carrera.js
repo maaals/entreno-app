@@ -11,7 +11,6 @@ const claveTimer = (id) => `timer:${id}`;
 
 export function bloqueCarrera(ctx, b) {
   const id = ids.carrera(ctx.semana, ctx.sesion.id, b.id);
-  let verAMano = false;
   let el = construir();
   return el;
 
@@ -101,22 +100,20 @@ export function bloqueCarrera(ctx, b) {
       rehacer();
     };
 
-    // Con carrera del reloj no se piden distancia ni tiempo (salvo que quiera corregirlos a mano).
-    const aMano = !delReloj || verAMano || reg.manual === true;
     const campoDistancia = campoNum('Distancia', 'distancia_km', { decimal: true, sufijo: 'km', extra: () => ({ manual: Boolean(delReloj) }) });
 
     return h('div', { class: 'carrera-form' },
       h('h4', null, 'Registro'),
-      delReloj ? tarjetaActividad(delReloj, { usar: aMano && reg.strava_id !== delReloj.id ? usar : null }) : null,
+      delReloj ? tarjetaActividad(delReloj, { usar: reg.strava_id === delReloj.id && !reg.manual ? null : usar }) : null,
       h('div', { class: 'campo' }, h('span', { class: 'lbl' }, '¿Completada?'),
         segmentado([{ valor: 'si', texto: 'Sí' }, { valor: 'parcial', texto: 'Parcial' }, { valor: 'no', texto: 'No' }], reg.completado, (v) => guardar({ completado: v }))),
       h('div', { class: 'rejilla-2' },
         campoNum('Minutos corriendo', 'minutos', { sufijo: 'min' }),
-        aMano ? campoDistancia : null,
-        aMano ? h('label', { class: 'campo' }, h('span', { class: 'lbl' }, 'Tiempo total'), tiempo) : null
+        campoDistancia,
+        h('label', { class: 'campo' }, h('span', { class: 'lbl' }, 'Tiempo total'), tiempo)
       ),
-      !aMano ? h('p', { class: 'lbl-ayuda' }, 'Distancia y tiempo: los del reloj. ',
-        h('button', { type: 'button', class: 'btn btn-sec btn-peq', onclick: () => { verAMano = true; rehacer(); } }, 'Apuntar a mano')) : null,
+      // En cinta el reloj mide de menos: manda lo que se apunte aquí; el reloj queda como referencia.
+      delReloj ? h('p', { class: 'lbl-ayuda' }, 'En cinta el reloj suele marcar de menos: apunta la distancia y el tiempo de la cinta.') : null,
       h('div', { class: 'campo' }, h('span', { class: 'lbl' }, 'Sensación (1 = muy dura · 5 = muy cómoda)'),
         segmentado([1, 2, 3, 4, 5].map((n) => ({ valor: n, texto: String(n) })), reg.sensacion, (v) => guardar({ sensacion: v }))),
       h('div', { class: 'rejilla-2' }, sino('hablar', '¿Podías hablar?'), sino('picor', '¿Picor?')),
