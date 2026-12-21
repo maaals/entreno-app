@@ -12,6 +12,9 @@ export function pesoUsado(series) {
   return mejor;
 }
 
+/** Cómo progresa un ejercicio sin peso: "lastre" o "reps" (campo opcional `progresion` del plan). */
+export const progresionDe = (ej) => ej.progresion || (ej.id === 'dominadas' ? 'lastre' : 'reps');
+
 /**
  * @param ej ejercicio normalizado del plan
  * @param series [{peso, reps, segundos, hecho}]
@@ -36,7 +39,9 @@ export function sugerencia(ej, series) {
 
   if (reps.every((r) => r >= ej.reps_max)) {
     if (!conPeso || peso === null) {
-      return { tipo: 'SUBE', texto: 'Llegaste al tope. Añade lastre (2,5 kg)', corto: 'lastre 2,5' };
+      // Sin peso: solo las dominadas (o lo que el coach marque con progresion: "lastre") pasan a lastre.
+      if (progresionDe(ej) === 'lastre') return { tipo: 'SUBE', texto: 'Llegaste al tope. Añade lastre (2,5 kg)', corto: 'lastre 2,5' };
+      return { tipo: 'SUBE', texto: 'Llegaste al tope. Próxima semana: +2 repeticiones', corto: '+2 reps' };
     }
     const sig = Math.round((peso + inc) * 100) / 100;
     return { tipo: 'SUBE', texto: `Llegaste al tope. Próxima semana: ${fmt(sig)} ${u}`, siguiente: sig, corto: fmt(sig) };

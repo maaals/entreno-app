@@ -30,7 +30,7 @@ function objetivo(e) {
 }
 
 /** Línea de un ejercicio y su sugerencia (o null si no hay series hechas). */
-export function lineaEjercicio(e, reg) {
+export function lineaEjercicio(e, reg, { sinSugerencia = false } = {}) {
   const hechas = ((reg && reg.series) || []).filter((s) => s.hecho);
   if (!hechas.length) return null;
   const lado = e.por_lado ? ' por lado' : '';
@@ -39,10 +39,11 @@ export function lineaEjercicio(e, reg) {
   else if (usaPeso(e)) valores = seriesConPeso(hechas);
   else valores = `${hechas.map((s) => s.reps ?? '?').join(', ')}${lado}`;
 
-  const partes = [`${e.nombre}: ${valores} (${objetivo(e)})`];
+  // Ejercicio cambiado: va con el nombre del sustituto y sin el objetivo (que es del original).
+  const partes = [reg.cambio ? `${reg.cambio.nombre} (en lugar de ${e.nombre}): ${valores}` : `${e.nombre}: ${valores} (${objetivo(e)})`];
   if (hechas.length < e.series) partes.push(` · ${hechas.length}/${e.series} series`);
   let sug = null;
-  if (!reg.cambio && hechas.length >= e.series) {
+  if (!sinSugerencia && !reg.cambio && hechas.length >= e.series) {
     sug = sugerencia(e, reg.series);
     if (sug) {
       if (e.medida === 'segundos') {
@@ -54,12 +55,17 @@ export function lineaEjercicio(e, reg) {
   return { texto: partes.join(''), sug };
 }
 
-function lineaCarrera(b, r) {
+const rondasTxt = (n) => `${n} ${n === 1 ? 'ronda' : 'rondas'}`;
+
+/** Distancia y tiempo: los del reloj si hay actividad (salvo que los apuntara a mano a propósito). */
+function lineaCarrera(b, r, reloj = null) {
   const est = { si: 'completada', parcial: 'parcial', no: 'no hecha' }[r.completado] || 'sin marcar';
   const p = [`${b.titulo}: ${est}`, esquemaCarrera(b).replace(/ suave/g, '')];
   if (r.minutos != null) p.push(`${r.minutos} min corriendo`);
-  if (r.distancia_km != null) p.push(`${fmtNum(r.distancia_km)} km`);
-  if (r.tiempo_s != null) p.push(`tiempo ${mmss(r.tiempo_s)}`);
+  if (!reloj || r.manual) {
+    if (r.distancia_km != null) p.push(`${fmtNum(r.distancia_km)} km`);
+    if (r.tiempo_s != null) p.push(`tiempo ${mmss(r.tiempo_s)}`);
+  }
   if (r.sensacion != null) p.push(`sensación ${r.sensacion}/5`);
   if (r.hablar != null) p.push(`podía hablar: ${r.hablar ? 'sí' : 'no'}`);
   if (r.picor != null) p.push(`picor: ${r.picor ? 'sí' : 'no'}`);
@@ -80,6 +86,7 @@ export function generarResumen(plan, regs, strava = [], salud = []) {
   const R = new Map(regs.map((r) => [r.id, r]));
   const g = (id) => R.get(id) || null;
   const sem = plan.semana;
+  const descarga = plan.tipo === 'descarga';
   const L = [];
 
   // Cabecera
@@ -156,7 +163,7 @@ export function generarResumen(plan, regs, strava = [], salud = []) {
             noHecho.push(`${e.nombre} (${e.opcional ? 'opcional' : 'saltado: ' + minuscula(reg.motivoSalto || 'sin motivo')})`);
             continue;
           }
-          const l = reg && lineaEjercicio(e, reg);
+          const l = reg && lineaEjercicio(e, reg, { sinSugerencia: descarga });
           if (!l) {
             noHecho.push(`${e.nombre}${e.opcional ? ' (opcional)' : ' (sin registrar)'}`);
             continue;
@@ -174,7 +181,7 @@ export function generarResumen(plan, regs, strava = [], salud = []) {
         const fechaC = (rc && rc.fecha) || i.fecha;
         const delReloj = (rc && rc.strava_id && strava.find((a) => a.id === rc.strava_id)) || (fechaC ? carreraDe(strava.filter((a) => !usadas.has(a.id)), fechaC) : null);
         if (rc) {
-          L.push(lineaCarrera(b, rc));
+          L.push(lineaCarrera(b, rc, delReloj));
           if (delReloj) {
             usadas.add(delReloj.id);
             L.push(`- Reloj (${b.titulo}): ${lineaActividad(delReloj)}`);
@@ -198,8 +205,8 @@ export function generarResumen(plan, regs, strava = [], salud = []) {
         const nombre = sinParentesis(b.titulo);
         if (b.registro === 'tiempo_por_ronda' && (rc.rondas || []).length) {
           const tot = rc.rondas.reduce((a, x) => a + x, 0);
-          L.push(`- ${nombre}: ${rc.rondas.length}/${b.rondas} rondas · ${rc.rondas.map(mmss).join(', ')} · total ${mmss(tot)}`);
-        } else if (rc.total != null) L.push(`- ${nombre}: ${b.rondas} rondas · total ${mmss(rc.total)}`);
+          L.push(`- ${nombre}: ${rc.rondas.length}/${rondasTxt(b.rondas)} · ${rc.rondas.map(mmss).join(', ')} · total ${mmss(tot)}`);
+        } else if (rc.total != null) L.push(`- ${nombre}: ${rondasTxt(b.rondas)} · total ${mmss(rc.total)}`);
         else noHecho.push(nombre);
       }
     }
@@ -250,7 +257,7 @@ export function generarResumen(plan, regs, strava = [], salud = []) {
 
   const c = g(ids.cierre(sem)) || {};
   const v = (x, suf = '') => (x == null || x === '' ? '—' : `${x}${suf}`);
-  L.push(`Check-in: energía ${v(c.energia)} · sueño ${v(c.sueno)} · hambre ${v(c.hambre)} · dieta ${v(c.dieta_pct, ' %')} · comidas libres ${v(c.comidas_libres)}`);
+  L.push(`Check-in: energía ${v(c.energia)} · sueño ${v(c.sueno)} · hambre ${v(c.hambre)} · dieta ${v(c.dieta_pct, ' %')} · comidas libres ${v(c.comidas_libres ?? 0)}`);
   L.push(`Espalda: máx ${espMax == null ? '—' : espMax + '/10'} · baja a la pierna: ${pierna ? 'sí' : 'no'} · hormigueo: ${hormigueo ? 'sí' : 'no'}`);
   L.push(`Alertas de salud: ${alertas.length ? alertas.join(' · ') : 'ninguna'}`);
   L.push(`Fotos: ${c.fotos === true ? 'hechas' : c.fotos === false ? 'no hechas' : '—'}`);
@@ -261,7 +268,8 @@ export function generarResumen(plan, regs, strava = [], salud = []) {
   if (sugs.SUBE.length) s.push(`SUBE: ${sugs.SUBE.join(', ')}`);
   if (sugs.AJUSTE.length) s.push(`AJUSTE: ${sugs.AJUSTE.join(', ')}`);
   if (sugs['EN RANGO'].length) s.push(sugs.SUBE.length || sugs.AJUSTE.length ? 'EN RANGO: resto' : `EN RANGO: ${sugs['EN RANGO'].join(', ')}`);
-  L.push(`Sugerencias automáticas → ${s.length ? s.join(' · ') : 'ninguna'}`);
+  // En semana de descarga no hay sugerencias: los pesos van rebajados a propósito.
+  if (!descarga) L.push(`Sugerencias automáticas → ${s.length ? s.join(' · ') : 'ninguna'}`);
 
   return L.join('\n') + '\n';
 }

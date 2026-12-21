@@ -27,9 +27,12 @@ export function textoObjetivo(ej) {
 
 /** Lo registrado la última vez en la app (semana anterior más reciente) o el campo `ultimo` del plan. */
 export function semanaPasada(ej, semana) {
+  const descarga = (n) => (D.plan(n) || {}).tipo === 'descarga';
+  // Tras una descarga manda lo que diga el coach (`ultimo`), no los pesos rebajados de esa semana.
+  if (descarga(semana - 1) && ej.ultimo) return ej.ultimo;
   let mejor = null;
   for (const r of D.todosRegistros()) {
-    if (r.tipo !== 'ejercicio' || r.ejercicioId !== ej.id || r.semana >= semana || r.cambio) continue;
+    if (r.tipo !== 'ejercicio' || r.ejercicioId !== ej.id || r.semana >= semana || r.cambio || descarga(r.semana)) continue;
     const hechas = (r.series || []).filter((s) => s.hecho);
     if (!hechas.length) continue;
     if (!mejor || r.semana > mejor.semana) mejor = { semana: r.semana, hechas };
@@ -53,12 +56,13 @@ const usaPeso = (ej) => ej.medida === 'peso_reps' || (ej.medida === 'reps' && ej
 
 function seriesIniciales(ej, reg) {
   const guardadas = (reg && reg.series) || [];
+  const pesoPlan = reg && reg.cambio ? null : ej.peso ?? null; // el peso del plan es del ejercicio original
   const n = Math.max(ej.series, guardadas.length);
   const out = [];
   for (let i = 0; i < n; i++) {
     const g = guardadas[i];
     out.push(g ? { ...g } : {
-      peso: usaPeso(ej) ? (i > 0 && out[i - 1].peso != null ? out[i - 1].peso : ej.peso ?? null) : null,
+      peso: usaPeso(ej) ? (i > 0 && out[i - 1].peso != null ? out[i - 1].peso : pesoPlan) : null,
       reps: null,
       segundos: ej.medida === 'segundos' ? ej.segundos : null,
       hecho: false,
@@ -89,8 +93,9 @@ function tarjetaEjercicio(ctx, ej) {
     const completo = hechas >= ej.series;
     const saltado = reg && reg.saltado;
     const cambio = reg && reg.cambio;
-    const sug = completo ? sugerencia(ej, series) : null;
-    const pasada = fmtUltimo(semanaPasada(ej, ctx.semana), ej);
+    // Sin sugerencia en semana de descarga ni con el ejercicio cambiado (el objetivo es del original).
+    const sug = completo && !cambio && ctx.plan.tipo !== 'descarga' ? sugerencia(ej, series) : null;
+    const pasada = cambio ? null : fmtUltimo(semanaPasada(ej, ctx.semana), ej);
 
     const cab = h('header', { class: 'ej-cab' },
       h('div', { class: 'ej-titulo' },
@@ -111,7 +116,7 @@ function tarjetaEjercicio(ctx, ej) {
     }
 
     const info = h('div', { class: 'ej-info' },
-      h('p', { class: 'ej-objetivo' }, h('span', { class: 'lbl' }, 'Objetivo '), textoObjetivo(ej)),
+      h('p', { class: 'ej-objetivo' }, h('span', { class: 'lbl' }, cambio ? `Objetivo de ${ej.nombre} ` : 'Objetivo '), textoObjetivo(ej)),
       pasada ? h('p', { class: 'ej-pasada' }, h('span', { class: 'lbl' }, 'Semana pasada '), pasada) : null,
       ej.nota ? h('p', { class: 'ej-nota' }, ej.nota) : null
     );
@@ -269,7 +274,7 @@ function tarjetaEjercicio(ctx, ej) {
 
     async function editarNota() {
       const ta = h('textarea', { class: 'input', rows: 4, placeholder: 'Sensaciones, técnica, máquina…' }, (reg && reg.nota) || '');
-      const r = await dialogo({ titulo: `Nota · ${ej.nombre}`, contenido: ta, botones: [{ texto: 'Cancelar', valor: null }, { texto: 'Guardar', clase: 'primario', valor: () => ta.value.trim() }] });
+      const r = await dialogo({ titulo: `Nota · ${cambio ? cambio.nombre : ej.nombre}`, contenido: ta, botones: [{ texto: 'Cancelar', valor: null }, { texto: 'Guardar', clase: 'primario', valor: () => ta.value.trim() }] });
       if (r !== null) {
         await guardar({ nota: r });
         rehacer();

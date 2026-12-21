@@ -28,6 +28,7 @@ export function normalizarPlan(crudo) {
         for (const e of b.ejercicios) {
           if (e.etiqueta === undefined) e.etiqueta = null;
           if (e.ultimo === undefined) e.ultimo = null;
+          if (!e.progresion) e.progresion = e.id === 'dominadas' ? 'lastre' : 'reps';
         }
       }
       if (b.tipo === 'carrera') {

@@ -194,7 +194,7 @@ export function bloqueCircuito(ctx, b) {
 
     return h('section', { class: 'bloque circuito' },
       h('h3', { class: 'bloque-titulo' }, b.titulo, completo ? h('span', { class: 'ej-ok' }, ' ✓') : null),
-      h('p', { class: 'unidad' }, `${b.rondas} rondas${b.descanso_entre_rondas_s ? ` · descanso ${mmss(b.descanso_entre_rondas_s)} entre rondas` : ''}`),
+      h('p', { class: 'unidad' }, `${b.rondas} ${b.rondas === 1 ? 'ronda' : 'rondas'}${b.descanso_entre_rondas_s ? ` · descanso ${mmss(b.descanso_entre_rondas_s)} entre rondas` : ''}`),
       h('ul', { class: 'circ-items' }, b.items.map((it) => h('li', null, h('strong', null, it.nombre), ` · ${it.cantidad}`))),
       b.nota ? h('p', { class: 'ej-nota' }, b.nota) : null,
       registro

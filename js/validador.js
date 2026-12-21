@@ -17,7 +17,7 @@ const NIVELES_AVISO = ['alerta', 'info'];
 const CAMPOS = {
   plan: ['version', 'semana', 'inicio', 'fin', 'bloque', 'tipo', 'titulo', 'mensaje_coach', 'objetivos', 'eventos', 'calendario', 'dieta', 'habitos', 'avisos', 'sesiones'],
   sesion: ['id', 'nombre', 'detalle', 'tipo', 'duracion_min', 'notas', 'bloques'],
-  ejercicio: ['id', 'nombre', 'medida', 'por_lado', 'unidad', 'series', 'reps_min', 'reps_max', 'segundos', 'peso', 'incremento', 'descanso_s', 'opcional', 'etiqueta', 'nota', 'ultimo', 'sustitutos'],
+  ejercicio: ['id', 'nombre', 'medida', 'por_lado', 'unidad', 'series', 'reps_min', 'reps_max', 'segundos', 'peso', 'incremento', 'descanso_s', 'opcional', 'etiqueta', 'nota', 'ultimo', 'sustitutos', 'progresion'],
   ejercicios: ['tipo', 'titulo', 'ejercicios'],
   carrera: ['tipo', 'id', 'titulo', 'calentamiento_s', 'intervalos', 'vuelta_calma_s', 'ritmo', 'notas', 'distancia_km'],
   intervalo: ['repeticiones', 'trabajo_s', 'trabajo_texto', 'descanso_s', 'descanso_texto'],
@@ -381,6 +381,7 @@ function validarEjercicio(ctx, e, base, idsEj, catalogo) {
   campo(ctx, e, 'descanso_s', D, 'numero', { opcional: true, min: 0 });
   campo(ctx, e, 'opcional', D, 'bool', { opcional: true });
   if (e.etiqueta !== undefined && e.etiqueta !== null) campo(ctx, e, 'etiqueta', D, 'enum', { enumerado: ETIQUETAS });
+  campo(ctx, e, 'progresion', D, 'enum', { opcional: true, enumerado: ['lastre', 'reps'] });
   campo(ctx, e, 'nota', D, 'texto', { opcional: true });
   campo(ctx, e, 'sustitutos', D, 'listaTextos', { opcional: true });
 

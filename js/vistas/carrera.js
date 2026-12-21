@@ -11,6 +11,7 @@ const claveTimer = (id) => `timer:${id}`;
 
 export function bloqueCarrera(ctx, b) {
   const id = ids.carrera(ctx.semana, ctx.sesion.id, b.id);
+  let verAMano = false;
   let el = construir();
   return el;
 
@@ -67,16 +68,16 @@ export function bloqueCarrera(ctx, b) {
 
   function formulario(reg) {
     reg = reg || {};
-    const campoNum = (lbl, campo, { decimal = false, sufijo = '' } = {}) => {
+    const campoNum = (lbl, campo, { decimal = false, sufijo = '', extra = null } = {}) => {
       const inp = h('input', {
-        class: 'input num', type: 'text', inputmode: decimal ? 'decimal' : 'numeric', value: decimal ? fmtNum(reg[campo]) : reg[campo] ?? '',
-        onchange: () => guardar({ [campo]: parseNum(inp.value) }),
+        class: 'input num', type: 'text', autocomplete: 'off', inputmode: decimal ? 'decimal' : 'numeric', value: decimal ? fmtNum(reg[campo]) : reg[campo] ?? '',
+        onchange: () => guardar({ [campo]: parseNum(inp.value), ...(extra ? extra() : {}) }),
       });
       return h('label', { class: 'campo' }, h('span', { class: 'lbl' }, lbl), h('div', { class: 'con-sufijo' }, inp, sufijo ? h('span', null, sufijo) : null));
     };
     const tiempo = h('input', {
-      class: 'input num', type: 'text', inputmode: 'numeric', placeholder: 'mm:ss', value: reg.tiempo_s != null ? mmss(reg.tiempo_s) : '',
-      onchange: () => guardar({ tiempo_s: parseMmss(tiempo.value) }),
+      class: 'input num', type: 'text', autocomplete: 'off', inputmode: 'numeric', placeholder: 'mm:ss', value: reg.tiempo_s != null ? mmss(reg.tiempo_s) : '',
+      onchange: () => guardar({ tiempo_s: parseMmss(tiempo.value), manual: Boolean(delReloj) }),
     });
     const sino = (campo, lbl) => h('div', { class: 'campo' }, h('span', { class: 'lbl' }, lbl),
       segmentado([{ valor: true, texto: 'Sí' }, { valor: false, texto: 'No' }], reg[campo], (v) => guardar({ [campo]: v })));
@@ -94,22 +95,28 @@ export function bloqueCarrera(ctx, b) {
     // La carrera del reloj de ese día (llega por Strava unas horas después)
     const delReloj = carreraDelDia(reg.fecha || ctx.fecha);
     const usar = async (a) => {
-      const cambios = { distancia_km: a.distancia_km, tiempo_s: a.tiempo_total_s, strava_id: a.id };
+      const cambios = { distancia_km: a.distancia_km, tiempo_s: a.tiempo_total_s, strava_id: a.id, manual: false };
       if (reg.minutos == null) cambios.minutos = Math.round(a.tiempo_mov_s / 60);
       await guardar(cambios);
       rehacer();
     };
 
+    // Con carrera del reloj no se piden distancia ni tiempo (salvo que quiera corregirlos a mano).
+    const aMano = !delReloj || verAMano || reg.manual === true;
+    const campoDistancia = campoNum('Distancia', 'distancia_km', { decimal: true, sufijo: 'km', extra: () => ({ manual: Boolean(delReloj) }) });
+
     return h('div', { class: 'carrera-form' },
       h('h4', null, 'Registro'),
-      delReloj ? tarjetaActividad(delReloj, { usar: reg.strava_id === delReloj.id ? null : usar }) : null,
+      delReloj ? tarjetaActividad(delReloj, { usar: aMano && reg.strava_id !== delReloj.id ? usar : null }) : null,
       h('div', { class: 'campo' }, h('span', { class: 'lbl' }, '¿Completada?'),
         segmentado([{ valor: 'si', texto: 'Sí' }, { valor: 'parcial', texto: 'Parcial' }, { valor: 'no', texto: 'No' }], reg.completado, (v) => guardar({ completado: v }))),
       h('div', { class: 'rejilla-2' },
         campoNum('Minutos corriendo', 'minutos', { sufijo: 'min' }),
-        campoNum('Distancia', 'distancia_km', { decimal: true, sufijo: 'km' }),
-        h('label', { class: 'campo' }, h('span', { class: 'lbl' }, 'Tiempo total'), tiempo)
+        aMano ? campoDistancia : null,
+        aMano ? h('label', { class: 'campo' }, h('span', { class: 'lbl' }, 'Tiempo total'), tiempo) : null
       ),
+      !aMano ? h('p', { class: 'lbl-ayuda' }, 'Distancia y tiempo: los del reloj. ',
+        h('button', { type: 'button', class: 'btn btn-sec btn-peq', onclick: () => { verAMano = true; rehacer(); } }, 'Apuntar a mano')) : null,
       h('div', { class: 'campo' }, h('span', { class: 'lbl' }, 'Sensación (1 = muy dura · 5 = muy cómoda)'),
         segmentado([1, 2, 3, 4, 5].map((n) => ({ valor: n, texto: String(n) })), reg.sensacion, (v) => guardar({ sensacion: v }))),
       h('div', { class: 'rejilla-2' }, sino('hablar', '¿Podías hablar?'), sino('picor', '¿Picor?')),
