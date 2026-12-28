@@ -10,6 +10,8 @@ import { bloqueCarrera, hayTemporizadorEnMarcha } from './carrera.js';
 import { bloqueTexto, bloqueEstaciones, bloqueCircuito } from './hyrox.js';
 import { seccionReloj, carreraDelDia, seccionSaludDia } from './reloj.js';
 import { navegar } from '../app.js';
+import { abrirModoEntreno } from './modo.js';
+import { mostrarTarjetaSesion } from './tarjeta.js';
 
 let fechaSel = null;
 let contenedor = null;
@@ -290,6 +292,9 @@ function sesionDelDia(plan, fecha) {
       otraFecha ? h('p', { class: 'aviso-info' }, `Esta sesión la empezaste el ${fmtFechaLarga(regSes.fecha)}.`) : null,
       terminada ? h('p', { class: `sesion-terminada est-${regSes.estado}` }, regSes.estado === 'hecha' ? '✓ Sesión terminada' : '◐ Sesión terminada (parcial)') : null,
       sesion.notas.length ? h('ul', { class: 'notas' }, sesion.notas.map((n) => h('li', null, n))) : null,
+      !terminada && sesion.bloques.some((b) => b.tipo === 'ejercicios')
+        ? h('button', { type: 'button', class: 'btn primario grande btn-modo', onclick: () => abrirModoEntreno(ctx) }, conRegistros ? '▶ Seguir en modo entreno' : '▶ Modo entreno')
+        : null,
       h('div', { class: 'fila-botones' },
         h('button', { type: 'button', class: 'btn btn-sec btn-peq', onclick: () => elegirSesion(plan, fecha) }, 'Cambiar sesión'),
         h('button', { type: 'button', class: 'btn btn-sec btn-peq', onclick: () => noEntreno(plan, fecha) }, 'Hoy no entreno'),
@@ -467,8 +472,8 @@ function finSesion(ctx, regSes) {
       estado = 'parcial';
     }
     await D.actualizar(id, base, { estado, fecha: r.fecha || ctx.fecha, terminadaEn: new Date().toISOString() });
-    toast(estado === 'hecha' ? '¡Sesión terminada! 💪' : 'Sesión guardada como parcial', 'ok');
     render();
+    mostrarTarjetaSesion(ctx);
   };
 
   const terminada = regSes && (regSes.estado === 'hecha' || regSes.estado === 'parcial');
@@ -481,6 +486,8 @@ function finSesion(ctx, regSes) {
     alerta,
     masDura,
     h('button', { type: 'button', class: 'btn primario grande', onclick: terminar }, terminada ? 'Actualizar fin de sesión' : 'Terminar sesión'),
-    terminada ? h('button', { type: 'button', class: 'btn btn-sec', onclick: async () => { await D.actualizar(id, base, { estado: 'en_curso' }); render(); } }, 'Reabrir sesión') : null
+    terminada ? h('div', { class: 'fila-botones' },
+      h('button', { type: 'button', class: 'btn btn-sec', onclick: () => mostrarTarjetaSesion(ctx) }, 'Ver tarjeta de la sesión'),
+      h('button', { type: 'button', class: 'btn btn-sec', onclick: async () => { await D.actualizar(id, base, { estado: 'en_curso' }); render(); } }, 'Reabrir sesión')) : null
   );
 }

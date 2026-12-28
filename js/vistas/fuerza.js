@@ -3,6 +3,7 @@ import * as D from '../datos.js';
 import { h, fmtNum, parseNum, redondear } from '../util.js';
 import { ids } from '../plan.js';
 import { sugerencia } from '../progresion.js';
+import { recordDe, textoMarca } from '../records.js';
 import { iniciarDescanso } from '../descanso.js';
 import { dialogo, pedirMotivo, segmentado, toast } from '../ui.js';
 import { guardarEnSesion } from './comun.js';
@@ -54,7 +55,12 @@ export function fmtUltimo(u, ej) {
 
 const usaPeso = (ej) => ej.medida === 'peso_reps' || (ej.medida === 'reps' && ej.peso !== undefined && ej.peso !== null);
 
-function seriesIniciales(ej, reg) {
+/** ¿Las series de hoy baten la mejor marca anterior del ejercicio? (null si no) */
+export const recordEjercicio = (ej, semana, series) => recordDe({
+  id: ej.id, medida: ej.medida, semana, series, regs: D.todosRegistros(), hist: D.getHistorial(),
+});
+
+export function seriesIniciales(ej, reg) {
   const guardadas = (reg && reg.series) || [];
   const pesoPlan = reg && reg.cambio ? null : ej.peso ?? null; // el peso del plan es del ejercicio original
   const n = Math.max(ej.series, guardadas.length);
@@ -96,6 +102,7 @@ function tarjetaEjercicio(ctx, ej) {
     // Sin sugerencia en semana de descarga ni con el ejercicio cambiado (el objetivo es del original).
     const sug = completo && !cambio && ctx.plan.tipo !== 'descarga' ? sugerencia(ej, series) : null;
     const pasada = cambio ? null : fmtUltimo(semanaPasada(ej, ctx.semana), ej);
+    const rec = cambio ? null : recordEjercicio(ej, ctx.semana, series);
 
     const cab = h('header', { class: 'ej-cab' },
       h('div', { class: 'ej-titulo' },
@@ -225,7 +232,11 @@ function tarjetaEjercicio(ctx, ej) {
       }
       s.hecho = !s.hecho;
       await guardar({ series });
-      if (s.hecho) iniciarDescanso(ej.descanso_s, `Descanso · ${cambio ? cambio.nombre : ej.nombre}`);
+      if (s.hecho) {
+        iniciarDescanso(ej.descanso_s, `Descanso · ${cambio ? cambio.nombre : ej.nombre}`);
+        const ahora = cambio ? null : recordEjercicio(ej, ctx.semana, series);
+        if (ahora && (!rec || ahora.valor > rec.valor)) toast(`🏆 ¡Récord! ${textoMarca(ej.medida, ahora.valor, ej.unidad)}`, 'ok', 4000);
+      }
       rehacer();
     }
 
@@ -291,8 +302,12 @@ function tarjetaEjercicio(ctx, ej) {
       rehacer();
     }
 
+    const recEl = rec
+      ? h('p', { class: 'ej-record' }, h('strong', null, '🏆 Récord'), ` · ${textoMarca(ej.medida, rec.valor, ej.unidad)} (antes ${textoMarca(ej.medida, rec.antes, ej.unidad).replace('1RM est. ', '')}, semana ${rec.semanaAntes})`)
+      : null;
+
     return h('article', { class: `ejercicio ${completo ? 'completo' : ''}`, 'data-ej': ej.id },
-      cab, info, tabla, sugEl,
+      cab, info, tabla, recEl, sugEl,
       reg && reg.nota ? h('p', { class: 'ej-minota' }, h('span', { class: 'lbl' }, 'Mi nota '), reg.nota) : null,
       acciones
     );

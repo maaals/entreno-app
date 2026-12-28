@@ -35,6 +35,10 @@ export async function iniciarDescanso(segundos, etiqueta = 'Descanso') {
   mostrar();
 }
 
+/** Descanso en marcha ({fin, total, etiqueta}) o null. */
+export const descansoActual = () => estado;
+export const ajustarDescanso = (s) => ajustar(s);
+
 function ajustar(s) {
   if (!estado) return;
   estado.fin += s * 1000;

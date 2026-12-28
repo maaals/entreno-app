@@ -600,3 +600,59 @@ body.con-descanso #toasts { bottom: calc(var(--tab-alto) + var(--seguro-abajo) +
 /* Carrera extra (tarjeta del reloj) */
 .extra { display: grid; gap: 0.5rem; margin-top: 0.75rem; }
 .extra-cab { margin: 0; }
+
+/* ---------- Récords ---------- */
+.ej-record { margin: 8px 0 0; padding: 8px 12px; border-radius: var(--radio-peq); background: var(--ambar-suave); color: var(--ambar); font-size: 0.92rem; }
+
+/* ---------- Modo entreno (pantalla completa) ---------- */
+.btn-modo { margin: 12px 0 4px; }
+.modo {
+  position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; gap: 8px;
+  padding: calc(10px + var(--seguro-arriba)) calc(16px + var(--seguro-der)) calc(16px + var(--seguro-abajo)) calc(16px + var(--seguro-izq));
+  background: var(--bg); color: var(--texto); overscroll-behavior: contain;
+}
+.modo-abierto .barra-descanso { display: none; } /* el descanso se ve dentro del modo */
+.modo-cab { display: grid; grid-template-columns: auto 1fr auto auto; align-items: center; gap: 8px; }
+.modo-cab .btn { min-width: 48px; font-size: 1.2rem; font-weight: 800; }
+.modo-cab .btn:last-child { font-size: 0.9rem; }
+.modo-pos { text-align: center; color: var(--texto-2); font-weight: 700; font-size: 0.9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.modo-cuerpo { flex: 1; min-height: 0; display: flex; flex-direction: column; max-width: 560px; width: 100%; margin: 0 auto; }
+.modo-ej h2 { margin: 6px 0 2px; font-size: clamp(1.35rem, 6vw, 2rem); line-height: 1.15; }
+.modo-sub, .modo-obj { margin: 0; color: var(--texto-2); font-weight: 600; }
+.modo-obj { color: var(--texto); }
+.modo-obj span { color: var(--texto-2); font-weight: 500; }
+.modo-record { margin: 6px 0 0; color: var(--ambar); font-weight: 700; }
+.modo-puntos { display: flex; gap: 8px; margin-top: 10px; }
+.modo-punto { flex: 1; max-width: 64px; height: 8px; border-radius: 4px; background: var(--superficie-2); }
+.modo-punto.hecho { background: var(--verde); }
+.modo-punto.actual { background: var(--acento); }
+.modo-centro { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; gap: 14px; overflow-y: auto; }
+.modo-serie { margin: 0; text-align: center; font-size: 1.15rem; font-weight: 800; color: var(--acento); text-transform: uppercase; letter-spacing: 0.04em; }
+.modo-campo .lbl { display: block; text-align: center; margin-bottom: 6px; }
+.modo-stepper { display: grid; grid-template-columns: 76px 1fr 76px; gap: 10px; align-items: stretch; }
+.modo-paso { min-height: 84px; font-size: 2.2rem; }
+.modo-num {
+  width: 100%; min-width: 0; text-align: center; border: 1px solid var(--borde); border-radius: var(--radio); background: var(--superficie); color: var(--texto);
+  font-family: var(--num); font-variant-numeric: tabular-nums; font-weight: 800; font-size: clamp(3rem, 16vw, 4.6rem); line-height: 1; padding: 4px;
+}
+.modo-nota { margin: 0; text-align: center; color: var(--texto-2); font-size: 0.92rem; }
+.modo-fase { margin: 0; text-align: center; font-size: clamp(1.6rem, 7vw, 2.4rem); font-weight: 900; text-transform: uppercase; color: var(--ambar); }
+.modo-fase.ok { color: var(--verde); }
+.modo-cuenta { text-align: center; font-family: var(--num); font-variant-numeric: tabular-nums; font-weight: 800; font-size: clamp(5rem, 30vw, 11rem); line-height: 1; letter-spacing: -0.03em; }
+.modo-sig { margin: 0; text-align: center; color: var(--texto-2); font-weight: 600; font-size: 1.1rem; }
+.modo-pie { display: grid; gap: 10px; padding-top: 8px; }
+.modo-botones { display: grid; grid-template-columns: 1fr 1fr 1.4fr; gap: 8px; margin-top: 10px; }
+.modo-hecho { min-height: 76px; font-size: 1.35rem; font-weight: 800; }
+.modo-pie .btn.grande { margin-top: 0; }
+
+/* ---------- Tarjeta de fin de sesión ---------- */
+.tarjeta-sesion { border-radius: var(--radio); padding: 18px; color: #eef1f5; background: linear-gradient(140deg, #0f1216, #16233a); }
+.tarjeta-sesion h3 { margin: 2px 0 14px; font-size: 1.7rem; line-height: 1.1; color: #fff; }
+.ts-sub { margin: 0; color: #9aa4b1; font-size: 0.85rem; font-weight: 600; }
+.ts-cifras { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.ts-cifra { background: rgb(255 255 255 / 7%); border-radius: var(--radio-peq); padding: 10px 12px; display: flex; flex-direction: column; }
+.ts-cifra strong { font-family: var(--num); font-variant-numeric: tabular-nums; font-size: 1.45rem; font-weight: 800; }
+.ts-cifra span { color: #9aa4b1; font-size: 0.8rem; }
+.ts-records { margin-top: 14px; }
+.ts-records-cab { margin: 0 0 4px; color: #f2b33d; font-weight: 800; }
+.ts-records ul { margin: 0; padding-left: 18px; font-size: 0.92rem; }

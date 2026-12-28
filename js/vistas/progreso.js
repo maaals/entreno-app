@@ -7,6 +7,7 @@ import { pesoTrabajo, kmCarreraSemana } from '../resumen.js';
 import { grafica } from '../graficas.js';
 import { segmentado } from '../ui.js';
 import { esCarrera, fmtRitmo } from '../strava.js';
+import { e1rmPorSemana } from '../records.js';
 
 let ejSel = null;
 let estSel = null;
@@ -198,10 +199,31 @@ function seccionFuerza(ctx, cont) {
       vacio: 'Sin datos de este ejercicio todavía.',
     }),
     h('p', { class: 'ayuda' }, medida === 'peso_reps' ? `Peso de trabajo por semana (${unidad}); la etiqueta son las repeticiones.` : medida === 'segundos' ? 'Segundos por serie (el mejor de la semana).' : 'Repeticiones de la mejor serie de cada semana; si hubo lastre, la etiqueta dice cuántos kg.'),
+    medida === 'peso_reps' ? bloqueE1rm(ctx, ejSel, info) : null,
     hayDescarga || ctx.descargas.length
       ? h('label', { class: 'check-salud' }, h('input', { type: 'checkbox', checked: conDescargas, onchange: (e) => { conDescargas = e.target.checked; pintar(cont); } }), h('span', null, 'Incluir semanas de descarga'))
       : null
   );
+}
+
+/** Fuerza estimada (1RM) por semana: junta peso y repeticiones en una sola cifra comparable. */
+function bloqueE1rm(ctx, id, info) {
+  let datos = e1rmPorSemana({ id, regs: ctx.regs, hist: ctx.hist }).map((p) => ({ ...p, clase: ctx.descargas.includes(p.x) ? 'descarga' : '' }));
+  if (!conDescargas) datos = datos.filter((d) => d.clase !== 'descarga');
+  if (datos.length < 2) return null;
+  const u = (info.unidad || 'kg').split(' ')[0];
+  const mejor = datos.reduce((m, d) => (d.y > m.y ? d : m));
+  const ultimo = datos[datos.length - 1];
+  return h('div', null,
+    h('h3', { class: 'subtitulo' }, 'Fuerza estimada (1RM)'),
+    h('div', { class: 'cifras' },
+      h('div', null, h('strong', null, `${fmtNum(mejor.y, 1)} ${u}`), h('span', null, `🏆 récord · semana ${mejor.x}`)),
+      h('div', null, h('strong', null, `${fmtNum(ultimo.y, 1)} ${u}`), h('span', null, `semana ${ultimo.x}`))),
+    grafica({ titulo: `1RM estimado de ${info.nombre}`, nombreX: 'Semana',
+      series: [{ nombre: '1RM estimado', clase: 'serie-principal', linea: true, datos }],
+      fmtX: (x, eje) => (eje ? fmtSemana(x) : `Semana ${x}`), fmtY: (y, eje) => (eje ? fmtNum(y, 0) : `${fmtNum(y, 1)} ${u}`),
+      bandas: conDescargas ? [] : bandasDescarga(ctx), alto: 180 }),
+    h('p', { class: 'ayuda' }, 'Lo que podrías levantar una sola vez, calculado con el peso y las repeticiones de tu mejor serie (fórmula de Epley). Sirve para comparar semanas aunque cambien las repeticiones; no es para probarlo.'));
 }
 
 // ---------------- carrera ----------------

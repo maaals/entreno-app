@@ -10,7 +10,7 @@ export async function tocarSesion(ctx) {
   const id = ids.sesion(ctx.semana, ctx.sesion.id);
   const r = D.registro(id);
   if (r && r.estado && r.estado !== 'no_hecha') return;
-  await D.actualizar(id, { tipo: 'sesion', semana: ctx.semana, sesionId: ctx.sesion.id }, { fecha: ctx.fecha, estado: 'en_curso', motivo: null });
+  await D.actualizar(id, { tipo: 'sesion', semana: ctx.semana, sesionId: ctx.sesion.id }, { fecha: ctx.fecha, estado: 'en_curso', motivo: null, empezadaEn: (r && r.empezadaEn) || new Date().toISOString() });
 }
 
 /** Guarda un registro de un bloque de la sesión y marca la sesión como empezada. */
