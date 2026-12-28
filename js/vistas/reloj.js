@@ -11,7 +11,7 @@ import { nombreTipo, esCarrera, fmtRitmo, fmtDuracion, carreraDe, lineaActividad
 export const carreraDelDia = (fecha) => carreraDe(D.stravaDeFecha(fecha, { carreras: true }), fecha);
 
 /** Tarjeta con una actividad del reloj. opciones.usar(a) añade un botón para copiar sus datos. */
-export function tarjetaActividad(a, { usar } = {}) {
+export function tarjetaActividad(a, { usar, extra = true } = {}) {
   const dato = (v, t) => h('div', { class: 'reloj-dato' }, h('strong', null, v), h('span', null, t));
   const datos = [
     a.distancia_km ? dato(`${fmtNum(a.distancia_km, 2)} km`, 'distancia') : null,
@@ -30,8 +30,54 @@ export function tarjetaActividad(a, { usar } = {}) {
       h('table', { class: 'tabla' },
         h('thead', null, h('tr', null, h('th', null, ''), h('th', { class: 'num-col' }, esCarrera(a) ? 'Ritmo' : 'Tiempo'), h('th', { class: 'num-col' }, 'FC'))),
         h('tbody', null, filas.map((f) => h('tr', null, h('td', null, f[0]), h('td', { class: 'num-col' }, f[1]), h('td', { class: 'num-col' }, String(f[2]))))))) : null,
-    usar ? h('button', { type: 'button', class: 'btn btn-sec btn-peq', onclick: () => usar(a) }, 'Usar distancia y tiempo del reloj') : null
+    usar ? h('button', { type: 'button', class: 'btn btn-sec btn-peq', onclick: () => usar(a) }, 'Usar distancia y tiempo del reloj') : null,
+    extra ? bloqueExtra(a) : null
   );
+}
+
+// ---------------- Carrera extra: una carrera del reloj que no es del plan ----------------
+
+const semanaDeActividad = (a) => {
+  const e = D.stravaPorSemana().find(([, l]) => l.some((x) => x.id === a.id));
+  return e ? e[0] : (D.planDeFecha(a.fecha) || {}).semana ?? null;
+};
+
+/** ¿Es la carrera de un bloque del plan ya registrado ese día? */
+const esDelPlan = (a) => D.todosRegistros().some((r) => r.tipo === 'carrera' && r.completado !== 'no'
+  && (r.strava_id === a.id || (r.fecha === a.fecha && (carreraDelDia(a.fecha) || {}).id === a.id)));
+
+/** Botón «Marcar como carrera extra» y, una vez marcada, sensación y notas. Cuenta en los km de la semana. */
+function bloqueExtra(a) {
+  if (!esCarrera(a) || esDelPlan(a)) return null;
+  const semana = semanaDeActividad(a);
+  if (semana == null) return null;
+  const id = `extra-${a.id}`;
+  const guardar = (cambios) => D.actualizar(id, {
+    tipo: 'carrera_extra', semana, fecha: a.fecha, strava_id: a.id, nombre: a.nombre || '', distancia_km: a.distancia_km, tiempo_s: a.tiempo_mov_s,
+  }, cambios);
+  let el = pintar();
+  return el;
+
+  function rehacer() {
+    const n = pintar();
+    el.replaceWith(n);
+    el = n;
+  }
+  function pintar() {
+    const r = D.registro(id);
+    if (!r || r.quitada) {
+      return h('div', { class: 'extra' },
+        h('button', { type: 'button', class: 'btn btn-sec btn-peq', onclick: async () => { await guardar({ quitada: false }); rehacer(); } }, 'Marcar como carrera extra'),
+        h('p', { class: 'lbl-ayuda' }, 'Para carreras fuera del plan: cuenta en los kilómetros de la semana y sale en el resumen.'));
+    }
+    const notas = h('textarea', { class: 'input', rows: 2, placeholder: 'Notas de la carrera', onchange: () => guardar({ notas: notas.value.trim() }) }, r.notas || '');
+    return h('div', { class: 'extra' },
+      h('p', { class: 'extra-cab' }, h('span', { class: 'etq etq-nuevo' }, 'Carrera extra'), ' Cuenta en los kilómetros de la semana.'),
+      h('div', { class: 'campo' }, h('span', { class: 'lbl' }, 'Sensación (1 = muy dura · 5 = muy cómoda)'),
+        segmentado([1, 2, 3, 4, 5].map((n) => ({ valor: n, texto: String(n) })), r.sensacion, (v) => guardar({ sensacion: v }))),
+      notas,
+      h('button', { type: 'button', class: 'btn btn-sec btn-peq', onclick: async () => { await guardar({ quitada: true }); rehacer(); } }, 'Quitar de carreras extra'));
+  }
 }
 
 /** Sección «Del reloj» para un día: todas las actividades de Strava de esa fecha. */

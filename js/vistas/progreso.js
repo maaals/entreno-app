@@ -3,7 +3,7 @@
 import * as D from '../datos.js';
 import * as S from '../sync.js';
 import { h, fmtNum, mmss, fmtDiaMes } from '../util.js';
-import { pesoTrabajo } from '../resumen.js';
+import { pesoTrabajo, kmCarreraSemana } from '../resumen.js';
 import { grafica } from '../graficas.js';
 import { segmentado } from '../ui.js';
 import { esCarrera, fmtRitmo } from '../strava.js';
@@ -245,7 +245,55 @@ function seccionCarrera(ctx) {
     grafica({ tipo: 'barras', titulo: 'Carrera continua más larga por semana', nombreX: 'Semana', desdeCero: true,
       series: [{ nombre: 'Tramo continuo', clase: 'serie-principal', datos: a(larga) }],
       fmtX: (x, e) => (e ? fmtSemana(x) : `Semana ${x}`), fmtY: (y, e) => (e ? fmtNum(y, 0) : `${fmtNum(y, 1)} min`), alto: 180 }),
+    seccionKm(ctx),
     seccionCarrerasReloj(ctx)
+  );
+}
+
+/** Kilómetros totales por semana (plan + extras + trote del Hyrox) y ritmo medio de las carreras continuas. */
+function seccionKm(ctx) {
+  const km = new Map(); // semana → {total, info}
+  const ritmo = [];
+  const conPlan = new Set();
+  for (const p of D.listaPlanes()) {
+    conPlan.add(p.semana);
+    const k = kmCarreraSemana(p, D.registrosSemana(p.semana), D.stravaSemana(p.semana));
+    if (k.total > 0) {
+      const partes = [k.plan ? `plan ${fmtNum(k.plan, 1)}` : null, k.extra ? `extra ${fmtNum(k.extra, 1)}` : null, k.hyrox ? `Hyrox ${fmtNum(k.hyrox, 1)}` : null].filter(Boolean);
+      km.set(p.semana, { total: k.total, info: partes.join(' · ') });
+    }
+    if (k.ritmo_s_km) ritmo.push({ x: p.semana, y: k.ritmo_s_km });
+  }
+  // Semanas anteriores a la app: lo que haya del reloj o, si no, del historial.
+  const antes = new Map();
+  for (const a of D.stravaTodas()) {
+    const n = ctx.semanaDeFecha(a.fecha);
+    if (esCarrera(a) && a.distancia_km > 0 && n != null && !conPlan.has(n)) antes.set(n, (antes.get(n) || 0) + a.distancia_km);
+  }
+  for (const c of ctx.hist.carreras || []) {
+    const n = ctx.semanaDeFecha(c.fecha);
+    if (c.distancia_km > 0 && n != null && !conPlan.has(n) && !antes.has(n)) km.set(n, { total: (km.get(n)?.total || 0) + c.distancia_km, info: 'historial' });
+  }
+  for (const [n, v] of antes) km.set(n, { total: v, info: 'reloj' });
+  if (!km.size) return null;
+  const datos = [...km].sort((a, b) => a[0] - b[0]).map(([x, v]) => ({ x, y: Math.round(v.total * 10) / 10, info: v.info }));
+  const total = datos.reduce((t, d) => t + d.y, 0);
+  const mejor = datos.reduce((m, d) => (d.y > m.y ? d : m));
+  return h('div', null,
+    h('h3', { class: 'subtitulo' }, 'Kilómetros totales por semana'),
+    h('div', { class: 'cifras' },
+      h('div', null, h('strong', null, `${fmtNum(total, 1)} km`), h('span', null, 'corridos en total')),
+      h('div', null, h('strong', null, `${fmtNum(mejor.y, 1)} km`), h('span', null, `mejor semana · S${mejor.x}`))),
+    grafica({ tipo: 'barras', titulo: 'Kilómetros totales por semana', nombreX: 'Semana', desdeCero: true,
+      series: [{ nombre: 'Kilómetros', clase: 'serie-principal', datos }],
+      bandas: bandasDescarga(ctx),
+      fmtX: (x, e) => (e ? fmtSemana(x) : `Semana ${x}`), fmtY: (y, e) => (e ? fmtNum(y, 0) : `${fmtNum(y, 1)} km`), alto: 180 }),
+    h('p', { class: 'ayuda' }, 'Carreras del plan, carreras extra y los tramos de trote del Hyrox (según las distancias del plan).'),
+    ritmo.length ? h('h3', { class: 'subtitulo' }, 'Ritmo medio de las carreras continuas') : null,
+    ritmo.length ? grafica({ titulo: 'Ritmo medio de las carreras continuas por semana', nombreX: 'Semana', pasosY: [5, 10, 15, 20, 30, 60, 120, 300],
+      series: [{ nombre: 'Ritmo', clase: 'serie-principal', linea: true, datos: ritmo }],
+      fmtX: (x, e) => (e ? fmtSemana(x) : `Semana ${x}`), fmtY: (y, e) => (e ? mmss(y) : fmtRitmo(y)), alto: 180 }) : null,
+    ritmo.length ? h('p', { class: 'ayuda' }, 'Solo carreras sin paseos (bloques continuos y carreras extra) medidas por el reloj. Más abajo = más rápido.') : null
   );
 }
 
@@ -267,11 +315,6 @@ function seccionCarrerasReloj(ctx) {
     h('div', { class: 'cifras' },
       h('div', null, h('strong', null, `${fmtNum(total, 1)} km`), h('span', null, `en ${carreras.length} ${carreras.length === 1 ? 'carrera' : 'carreras'}`)),
       h('div', null, h('strong', null, `${fmtNum(masLarga.distancia_km, 2)} km`), h('span', null, `la más larga · ${fmtDiaMes(masLarga.fecha)}`))),
-    h('h3', { class: 'subtitulo' }, 'Kilómetros por semana'),
-    grafica({ tipo: 'barras', titulo: 'Kilómetros por semana (reloj)', nombreX: 'Semana', desdeCero: true,
-      series: [{ nombre: 'Kilómetros', clase: 'serie-principal', datos: [...km].map(([x, y]) => ({ x, y: Math.round(y * 10) / 10 })) }],
-      bandas: ctx.descargas.map((n) => ({ x0: n - 0.5, x1: n + 0.5, texto: 'desc.' })),
-      fmtX: (x, e) => (e ? fmtSemana(x) : `Semana ${x}`), fmtY: (y, e) => (e ? fmtNum(y, 0) : `${fmtNum(y, 1)} km`), alto: 180 }),
     h('h3', { class: 'subtitulo' }, 'Ritmo medio de cada carrera'),
     grafica({ titulo: 'Ritmo medio de cada carrera (reloj)', nombreX: 'Fecha', pasosY: [5, 10, 15, 20, 30, 60, 120, 300, 600, 900, 1800, 3600],
       series: [{ nombre: 'Ritmo', clase: 'serie-principal', linea: true, datos: carreras.filter((a) => a.ritmo_s_km).map((a) => ({

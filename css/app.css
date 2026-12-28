@@ -596,3 +596,7 @@ body.con-descanso #toasts { bottom: calc(var(--tab-alto) + var(--seguro-abajo) +
 .lbl-ayuda { font-weight: 400; font-size: 0.8rem; }
 .opcion-sesion.actual { border-color: var(--acento); }
 .opcion-sesion:disabled { opacity: 0.45; cursor: default; }
+
+/* Carrera extra (tarjeta del reloj) */
+.extra { display: grid; gap: 0.5rem; margin-top: 0.75rem; }
+.extra-cab { margin: 0; }

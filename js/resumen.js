@@ -2,7 +2,7 @@
 // Función pura: recibe el plan normalizado y los registros de la semana.
 import { fmtNum, fmtRango, fmtFechaCorta, diaCorto, mmss, sumarDias, hoyISO } from './util.js';
 import { ids, esquemaCarrera, calendarioEfectivo } from './plan.js';
-import { lineaActividad, nombreTipo, esCarrera, carreraDe } from './strava.js';
+import { lineaActividad, nombreTipo, carreraDe, actividadDeSesion } from './strava.js';
 import { sugerencia, pesoUsado } from './progresion.js';
 import { mediasSalud, fmtHorasMin, fmtMiles } from './salud.js';
 
@@ -57,16 +57,15 @@ export function lineaEjercicio(e, reg, { sinSugerencia = false } = {}) {
 
 const rondasTxt = (n) => `${n} ${n === 1 ? 'ronda' : 'rondas'}`;
 
-/** Distancia y tiempo apuntados (en cinta el reloj mide de menos); si solo son una copia del reloj, no se repiten. */
+/** Con carrera del reloj, distancia y tiempo son los del reloj (línea aparte); los apuntados a mano solo salen si no hay reloj. */
 function lineaCarrera(b, r, reloj = null) {
   const est = { si: 'completada', parcial: 'parcial', no: 'no hecha' }[r.completado] || 'sin marcar';
   const p = [`${b.titulo}: ${est}`, esquemaCarrera(b).replace(/ suave/g, '')];
+  if (b.distancia_km) p.push(`objetivo ${fmtNum(b.distancia_km)} km`);
   if (r.minutos != null) p.push(`${r.minutos} min corriendo`);
-  const copiaDelReloj = reloj && r.strava_id === reloj.id && !r.manual;
-  if (!copiaDelReloj) {
-    const aMano = reloj ? ' (a mano)' : '';
-    if (r.distancia_km != null) p.push(`${fmtNum(r.distancia_km)} km${aMano}`);
-    if (r.tiempo_s != null) p.push(`tiempo ${mmss(r.tiempo_s)}${aMano}`);
+  if (!reloj) {
+    if (r.distancia_km != null) p.push(`${fmtNum(r.distancia_km)} km`);
+    if (r.tiempo_s != null) p.push(`tiempo ${mmss(r.tiempo_s)}`);
   }
   if (r.sensacion != null) p.push(`sensación ${r.sensacion}/5`);
   if (r.hablar != null) p.push(`podía hablar: ${r.hablar ? 'sí' : 'no'}`);
@@ -75,6 +74,69 @@ function lineaCarrera(b, r, reloj = null) {
   let t = `- ${p.join(' · ')}`;
   if (r.notas) t += `\n- Nota (${b.titulo}): ${r.notas}`;
   return t;
+}
+
+const claseSesion = (s) => (s.bloques.some((b) => b.tipo === 'ejercicios') ? 'fuerza' : s.bloques.some((b) => b.tipo === 'circuito' || b.tipo === 'estaciones') ? 'hyrox' : null);
+
+/** Metros de carrera de un elemento de circuito: «Trote · 600 m». */
+function metrosTrote(it) {
+  if (!/trote|carrera|correr/i.test(it.nombre || '')) return 0;
+  const m = /^\s*(\d+(?:[.,]\d+)?)\s*(km|m)\b/i.exec(String(it.cantidad || ''));
+  if (!m) return 0;
+  const n = Number(m[1].replace(',', '.'));
+  return m[2].toLowerCase() === 'km' ? n * 1000 : n;
+}
+
+/**
+ * Kilómetros de carrera de una semana: los del plan (reloj si hay, si no lo apuntado), las carreras extra
+ * y los tramos de trote del Hyrox hechos (según las distancias del plan). `ritmo_s_km` es el ritmo medio
+ * de las carreras continuas (bloques sin paseos y carreras extra) medidas por el reloj.
+ */
+export function kmCarreraSemana(plan, regs, strava = []) {
+  const usadas = new Set();
+  const out = { plan: 0, extra: 0, hyrox: 0, total: 0, ritmo_s_km: null };
+  let kmCont = 0;
+  let sCont = 0;
+  const continua = (a) => {
+    if (a && a.distancia_km > 0 && a.tiempo_mov_s > 0) {
+      kmCont += a.distancia_km;
+      sCont += a.tiempo_mov_s;
+    }
+  };
+  for (const r of regs) {
+    if (r.tipo !== 'carrera' || r.completado === 'no') continue;
+    const a = (r.strava_id && strava.find((x) => x.id === r.strava_id)) || (r.fecha ? carreraDe(strava.filter((x) => !usadas.has(x.id)), r.fecha) : null);
+    const ses = plan && plan.sesiones.find((s) => s.id === r.sesionId);
+    const b = ses && ses.bloques.find((x) => x.tipo === 'carrera' && x.id === r.bloqueId);
+    const sinPaseos = Boolean(b) && b.intervalos.length === 1 && (b.intervalos[0].repeticiones === 1 || !b.intervalos[0].descanso_s);
+    if (a) {
+      usadas.add(a.id);
+      out.plan += a.distancia_km || 0;
+      if (sinPaseos) continua(a);
+    } else if (r.distancia_km) out.plan += r.distancia_km;
+  }
+  for (const e of regs) {
+    if (e.tipo !== 'carrera_extra' || e.quitada || usadas.has(e.strava_id)) continue;
+    const a = strava.find((x) => x.id === e.strava_id) || { distancia_km: e.distancia_km, tiempo_mov_s: e.tiempo_s };
+    usadas.add(e.strava_id);
+    out.extra += a.distancia_km || 0;
+    continua(a);
+  }
+  if (plan) {
+    const R = new Map(regs.map((r) => [r.id, r]));
+    for (const s of plan.sesiones) {
+      for (const b of s.bloques) {
+        if (b.tipo !== 'circuito') continue;
+        const rc = R.get(ids.circuito(plan.semana, s.id, b.id));
+        if (!rc) continue;
+        const hechas = b.registro === 'tiempo_por_ronda' ? (rc.rondas || []).length : rc.total != null ? b.rondas : 0;
+        out.hyrox += (hechas * (b.items || []).reduce((t, it) => t + metrosTrote(it), 0)) / 1000;
+      }
+    }
+  }
+  out.total = out.plan + out.extra + out.hyrox;
+  if (kmCont > 0) out.ritmo_s_km = Math.round(sCont / kmCont);
+  return out;
 }
 
 /**
@@ -213,10 +275,11 @@ export function generarResumen(plan, regs, strava = [], salud = []) {
       }
     }
     L.push(...extra);
-    // Resto de actividades del reloj de ese día (p. ej. la de fuerza): duración y pulso
-    for (const a of strava.filter((x) => x.fecha === i.fecha && !usadas.has(x.id) && !esCarrera(x))) {
-      usadas.add(a.id);
-      L.push(`- Reloj (${nombreTipo(a.tipo).toLowerCase()}): ${lineaActividad(a)}`);
+    // Solo la actividad del reloj que corresponde a la sesión; el resto va a «Otras actividades».
+    const suya = actividadDeSesion(strava.filter((x) => !usadas.has(x.id)), { fecha: i.fecha, clase: claseSesion(s), terminadaEn: r && r.terminadaEn });
+    if (suya) {
+      usadas.add(suya.id);
+      L.push(`- Reloj (${nombreTipo(suya.tipo).toLowerCase()}): ${lineaActividad(suya)}`);
     }
     if (r && r.masDura) L.push(`- Más dura: ${minuscula(r.masDura)}`);
     const esp = r && r.espalda;
@@ -233,11 +296,32 @@ export function generarResumen(plan, regs, strava = [], salud = []) {
     } else L.push('- Espalda: sin chequeo');
   }
 
+  // Carreras fuera del plan que Jorge marcó como «carrera extra»
+  const extras = regs.filter((x) => x.tipo === 'carrera_extra' && !x.quitada && !usadas.has(x.strava_id)).sort((a, b) => (a.fecha < b.fecha ? -1 : 1));
+  if (extras.length) {
+    L.push('');
+    L.push('Carreras extra (fuera del plan):');
+    for (const e of extras) {
+      const a = strava.find((x) => x.id === e.strava_id);
+      if (a) usadas.add(a.id);
+      const datos = a ? lineaActividad(a) : [e.distancia_km ? `${fmtNum(e.distancia_km, 2)} km` : null, e.tiempo_s ? mmss(e.tiempo_s) : null].filter(Boolean).join(' · ');
+      L.push(`- ${fmtFechaCorta(e.fecha)}: ${datos}${e.sensacion != null ? ` · sensación ${e.sensacion}/5` : ''}`);
+      if (e.notas) L.push(`- Nota (carrera extra): ${e.notas}`);
+    }
+  }
+
   // Actividades del reloj fuera de las sesiones (carreras sueltas, caminatas…)
   const sueltas = strava.filter((a) => !usadas.has(a.id)).sort((a, b) => (a.fecha + a.hora < b.fecha + b.hora ? -1 : 1));
   if (sueltas.length) {
     L.push('');
     L.push(`Otras actividades (reloj): ${sueltas.map((a) => `${diaCorto(a.fecha)} ${nombreTipo(a.tipo).toLowerCase()} ${lineaActividad(a)}`).join('; ')}`);
+  }
+
+  const km = kmCarreraSemana(plan, regs, strava);
+  if (km.total > 0) {
+    const partes = [km.plan ? `plan ${fmtNum(km.plan, 1)}` : null, km.extra ? `extra ${fmtNum(km.extra, 1)}` : null, km.hyrox ? `Hyrox ${fmtNum(km.hyrox, 1)} según el plan` : null].filter(Boolean);
+    L.push('');
+    L.push(`Kilómetros de carrera: ${fmtNum(km.total, 1)} km (${partes.join(' · ')})${km.ritmo_s_km ? ` · ritmo medio en continuo ${mmss(km.ritmo_s_km)} /km` : ''}`);
   }
 
   // Pie

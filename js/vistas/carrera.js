@@ -28,7 +28,7 @@ export function bloqueCarrera(ctx, b) {
     const reg = D.registro(id);
     const timer = D.localGet(claveTimer(id));
     const fases = fasesCarrera(b);
-    const totalS = fases.reduce((a, f) => a + f.dur, 0);
+    const totalS = fases.reduce((a, f) => a + (f.previsto ?? f.dur), 0);
     const minCorrer = minutosCarreraPlan(b);
     const partes = [];
     if (b.calentamiento_s) partes.push(`Calentamiento ${fmtMin(b.calentamiento_s)}`);
@@ -39,9 +39,9 @@ export function bloqueCarrera(ctx, b) {
       desbloquear();
       abrirTemporizador({
         id, b, fases,
-        alTerminar: async (corridoMs) => {
+        alTerminar: async (corridoMs, porDistancia) => {
           const min = Math.round(corridoMs / 60000);
-          const completo = corridoMs >= minCorrer * 60000 * 0.95;
+          const completo = porDistancia || (!b.distancia_km && corridoMs >= minCorrer * 60000 * 0.95);
           const prev = D.registro(id) || {};
           await guardar({ minutos: min, completado: prev.completado || (completo ? 'si' : 'parcial'), conTemporizador: true });
           rehacer();
@@ -57,7 +57,9 @@ export function bloqueCarrera(ctx, b) {
     return h('section', { class: 'bloque carrera' },
       h('h3', { class: 'bloque-titulo' }, b.titulo),
       h('p', { class: 'carrera-esquema' }, partes.join(' · ')),
-      h('p', { class: 'carrera-total' }, `${fmtNum(minCorrer)} min corriendo · ${Math.round(totalS / 60)} min en total${b.distancia_km ? ` · ${fmtNum(b.distancia_km)} km` : ''}`),
+      b.distancia_km
+        ? h('p', { class: 'carrera-total' }, h('strong', null, `Objetivo: ${fmtNum(b.distancia_km)} km`), ` · unos ${fmtNum(minCorrer)} min corriendo · ${Math.round(totalS / 60)} min en total. El temporizador no corta el trote: pulsa «Ya llevo ${fmtNum(b.distancia_km)} km» cuando lo marque el reloj.`)
+        : h('p', { class: 'carrera-total' }, `${fmtNum(minCorrer)} min corriendo · ${Math.round(totalS / 60)} min en total`),
       b.ritmo ? h('p', { class: 'carrera-ritmo' }, b.ritmo) : null,
       b.notas && b.notas.length ? h('ul', { class: 'notas' }, b.notas.map((n) => h('li', null, n))) : null,
       boton,
@@ -67,16 +69,16 @@ export function bloqueCarrera(ctx, b) {
 
   function formulario(reg) {
     reg = reg || {};
-    const campoNum = (lbl, campo, { decimal = false, sufijo = '', extra = null } = {}) => {
+    const campoNum = (lbl, campo, { decimal = false, sufijo = '' } = {}) => {
       const inp = h('input', {
         class: 'input num', type: 'text', autocomplete: 'off', inputmode: decimal ? 'decimal' : 'numeric', value: decimal ? fmtNum(reg[campo]) : reg[campo] ?? '',
-        onchange: () => guardar({ [campo]: parseNum(inp.value), ...(extra ? extra() : {}) }),
+        onchange: () => guardar({ [campo]: parseNum(inp.value) }),
       });
       return h('label', { class: 'campo' }, h('span', { class: 'lbl' }, lbl), h('div', { class: 'con-sufijo' }, inp, sufijo ? h('span', null, sufijo) : null));
     };
     const tiempo = h('input', {
       class: 'input num', type: 'text', autocomplete: 'off', inputmode: 'numeric', placeholder: 'mm:ss', value: reg.tiempo_s != null ? mmss(reg.tiempo_s) : '',
-      onchange: () => guardar({ tiempo_s: parseMmss(tiempo.value), manual: Boolean(delReloj) }),
+      onchange: () => guardar({ tiempo_s: parseMmss(tiempo.value) }),
     });
     const sino = (campo, lbl) => h('div', { class: 'campo' }, h('span', { class: 'lbl' }, lbl),
       segmentado([{ valor: true, texto: 'Sí' }, { valor: false, texto: 'No' }], reg[campo], (v) => guardar({ [campo]: v })));
@@ -93,27 +95,19 @@ export function bloqueCarrera(ctx, b) {
 
     // La carrera del reloj de ese día (llega por Strava unas horas después)
     const delReloj = carreraDelDia(reg.fecha || ctx.fecha);
-    const usar = async (a) => {
-      const cambios = { distancia_km: a.distancia_km, tiempo_s: a.tiempo_total_s, strava_id: a.id, manual: false };
-      if (reg.minutos == null) cambios.minutos = Math.round(a.tiempo_mov_s / 60);
-      await guardar(cambios);
-      rehacer();
-    };
-
-    const campoDistancia = campoNum('Distancia', 'distancia_km', { decimal: true, sufijo: 'km', extra: () => ({ manual: Boolean(delReloj) }) });
 
     return h('div', { class: 'carrera-form' },
       h('h4', null, 'Registro'),
-      delReloj ? tarjetaActividad(delReloj, { usar: reg.strava_id === delReloj.id && !reg.manual ? null : usar }) : null,
+      delReloj ? tarjetaActividad(delReloj, { extra: false }) : null,
       h('div', { class: 'campo' }, h('span', { class: 'lbl' }, '¿Completada?'),
         segmentado([{ valor: 'si', texto: 'Sí' }, { valor: 'parcial', texto: 'Parcial' }, { valor: 'no', texto: 'No' }], reg.completado, (v) => guardar({ completado: v }))),
       h('div', { class: 'rejilla-2' },
         campoNum('Minutos corriendo', 'minutos', { sufijo: 'min' }),
-        campoDistancia,
-        h('label', { class: 'campo' }, h('span', { class: 'lbl' }, 'Tiempo total'), tiempo)
+        // Con carrera del reloj no se piden distancia ni tiempo: valen los suyos.
+        delReloj ? null : campoNum('Distancia', 'distancia_km', { decimal: true, sufijo: 'km' }),
+        delReloj ? null : h('label', { class: 'campo' }, h('span', { class: 'lbl' }, 'Tiempo total'), tiempo)
       ),
-      // En cinta el reloj mide de menos: manda lo que se apunte aquí; el reloj queda como referencia.
-      delReloj ? h('p', { class: 'lbl-ayuda' }, 'En cinta el reloj suele marcar de menos: apunta la distancia y el tiempo de la cinta.') : null,
+      delReloj ? h('p', { class: 'lbl-ayuda' }, 'Distancia y tiempo: los del reloj.') : h('p', { class: 'lbl-ayuda' }, 'Si el reloj grabó la carrera, llegará sola en un rato y no hará falta apuntar distancia ni tiempo.'),
       h('div', { class: 'campo' }, h('span', { class: 'lbl' }, 'Sensación (1 = muy dura · 5 = muy cómoda)'),
         segmentado([1, 2, 3, 4, 5].map((n) => ({ valor: n, texto: String(n) })), reg.sensacion, (v) => guardar({ sensacion: v }))),
       h('div', { class: 'rejilla-2' }, sino('hablar', '¿Podías hablar?'), sino('picor', '¿Picor?')),
@@ -147,6 +141,7 @@ function abrirTemporizador({ id, b, fases, alTerminar, alCerrar }) {
     pitar(fases[0].tipo === 'trabajo' ? 'trabajo' : 'calma');
   }
 
+  const conDistancia = fases.some((x) => x.abierta);
   let lock = null;
   let ultimoIdx = null;
   let ultimoSeg = null;
@@ -160,6 +155,7 @@ function abrirTemporizador({ id, b, fases, alTerminar, alCerrar }) {
     barra: h('div', { class: 'tm-barra-relleno' }),
     total: h('div', { class: 'tm-total' }),
     pausa: h('button', { type: 'button', class: 'btn tm-btn', onclick: () => pausar() }),
+    saltar: h('button', { type: 'button', class: 'btn tm-btn', onclick: () => saltar() }, 'Saltar fase ⏭'),
     aviso: h('p', { class: 'tm-aviso', hidden: true }),
   };
   const capa = h('div', { class: 'temporizador', role: 'dialog', 'aria-modal': 'true', 'aria-label': `Temporizador ${b.titulo}` },
@@ -173,7 +169,7 @@ function abrirTemporizador({ id, b, fases, alTerminar, alCerrar }) {
       el.total,
       h('div', { class: 'tm-botones' },
         el.pausa,
-        h('button', { type: 'button', class: 'btn tm-btn', onclick: () => saltar() }, 'Saltar fase ⏭'),
+        el.saltar,
         h('button', { type: 'button', class: 'btn tm-btn tm-fin', onclick: () => terminar(true) }, 'Terminar')
       ),
       el.aviso
@@ -214,6 +210,8 @@ function abrirTemporizador({ id, b, fases, alTerminar, alCerrar }) {
     const f = c.fase;
     capa.dataset.tipo = f.tipo;
     capa.classList.toggle('pausado', c.pausado);
+    if (f.abierta) return ticAbierta(c, f);
+    el.saltar.textContent = 'Saltar fase ⏭';
     el.fase.textContent = c.pausado ? `${f.nombre} · en pausa` : f.nombre;
     el.rep.textContent = f.rep ? `Repetición ${f.rep} de ${f.de}` : '';
     const seg = Math.ceil(c.restanteMs / 1000);
@@ -221,6 +219,11 @@ function abrirTemporizador({ id, b, fases, alTerminar, alCerrar }) {
     el.sig.textContent = c.siguiente ? `Después: ${c.siguiente.nombre} ${mmss(c.siguiente.dur)}` : 'Después: fin';
     el.barra.style.transform = `scaleX(${c.transcurridoMs / c.totalMs})`;
     el.total.textContent = `${mmss(c.transcurridoMs / 1000)} / ${mmss(c.totalMs / 1000)} · corriendo ${mmss(c.corridoMs / 1000)}`;
+    if (conDistancia) {
+      // con objetivo de distancia el total no se conoce: barra de la fase y solo lo corrido
+      el.barra.style.transform = `scaleX(${1 - c.restanteMs / (f.dur * 1000)})`;
+      el.total.textContent = `corriendo ${mmss(c.corridoMs / 1000)}`;
+    }
     el.pausa.textContent = c.pausado ? '▶ Reanudar' : '⏸ Pausa';
 
     if (!silencio && !c.pausado) {
@@ -232,6 +235,22 @@ function abrirTemporizador({ id, b, fases, alTerminar, alCerrar }) {
     }
     ultimoIdx = c.idx;
     ultimoSeg = seg;
+  }
+
+  /** Tramo con objetivo de distancia: cuenta hacia arriba y no acaba solo. */
+  function ticAbierta(c, f) {
+    const km = fmtNum(f.objetivo_km);
+    const enFaseMs = f.dur * 1000 - c.restanteMs;
+    el.fase.textContent = `${f.nombre} · objetivo: ${km} km${c.pausado ? ' · en pausa' : ''}`;
+    el.rep.textContent = `Unos ${Math.round(f.previsto / 60)} min · no se corta solo`;
+    el.cuenta.textContent = mmss(enFaseMs / 1000);
+    el.sig.textContent = `Cuando el reloj marque ${km} km, pulsa «Ya llevo ${km} km»`;
+    el.barra.style.transform = `scaleX(${Math.min(1, enFaseMs / (f.previsto * 1000))})`;
+    el.total.textContent = `corriendo ${mmss(c.corridoMs / 1000)}`;
+    el.pausa.textContent = c.pausado ? '▶ Reanudar' : '⏸ Pausa';
+    el.saltar.textContent = `Ya llevo ${km} km ⏭`;
+    ultimoIdx = c.idx;
+    ultimoSeg = null;
   }
 
   function guardarEst() {
@@ -249,6 +268,7 @@ function abrirTemporizador({ id, b, fases, alTerminar, alCerrar }) {
     const c = calcularTemporizador(fases, est, Date.now());
     if (c.terminado) return;
     est.saltos = { ...est.saltos, [c.idx]: ((est.saltos || {})[c.idx] || 0) + c.restanteMs };
+    if (c.fase.abierta) est.porDistancia = true; // llegó a los km del objetivo
     guardarEst();
     ultimoIdx = null;
     tic(true);
@@ -262,7 +282,7 @@ function abrirTemporizador({ id, b, fases, alTerminar, alCerrar }) {
     guardarEst();
     if (!silencio && !preguntar) pitar('fin');
     cerrar(false);
-    await alTerminar(c.corridoMs);
+    await alTerminar(c.corridoMs, Boolean(est.porDistancia));
     D.localDel(clave);
   }
   function cerrar(avisar = true) {

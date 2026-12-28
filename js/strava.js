@@ -18,6 +18,46 @@ export function fmtDuracion(s) {
 /** La carrera de un día (la más larga si hay varias). */
 export const carreraDe = (lista, fecha) => lista.filter((a) => a.fecha === fecha && esCarrera(a)).sort((a, b) => b.distancia_km - a.distancia_km)[0] || null;
 
+const minutosDia = (hhmm) => {
+  const [hh, mm] = String(hhmm || '').split(':').map(Number);
+  return Number.isFinite(hh) ? hh * 60 + (mm || 0) : null;
+};
+const ORDEN_TIPOS = {
+  fuerza: [/WeightTraining/, /Workout|Crossfit|HighIntensity/],
+  hyrox: [/Workout|Crossfit|HighIntensity/, /WeightTraining/],
+};
+
+/**
+ * La actividad del reloj (no carrera ni caminata) que corresponde a una sesión: la del tipo que toca
+ * (pesas → fuerza; Hyrox → entrenamiento) y, si hay varias, la que acabó más cerca de cuando se terminó
+ * la sesión en la app (o la más larga). Las demás quedan para «Otras actividades».
+ */
+export function actividadDeSesion(lista, { fecha, clase, terminadaEn }) {
+  const orden = ORDEN_TIPOS[clase];
+  if (!orden || !fecha) return null;
+  const delDia = lista.filter((a) => a.fecha === fecha && !esCarrera(a));
+  let fin = null;
+  if (terminadaEn) {
+    const d = new Date(terminadaEn);
+    const local = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    if (local === fecha) fin = d.getHours() * 60 + d.getMinutes();
+  }
+  for (const re of orden) {
+    let c = delDia.filter((a) => re.test(a.tipo));
+    if (c.some((a) => a.tiempo_mov_s >= 300)) c = c.filter((a) => a.tiempo_mov_s >= 300); // fuera arranques en falso
+    if (!c.length) continue;
+    if (fin != null) {
+      const lejos = (a) => {
+        const ini = minutosDia(a.hora);
+        return ini == null ? Infinity : Math.abs(ini + (a.tiempo_total_s || a.tiempo_mov_s) / 60 - fin);
+      };
+      return [...c].sort((x, y) => lejos(x) - lejos(y))[0];
+    }
+    return [...c].sort((x, y) => y.tiempo_mov_s - x.tiempo_mov_s)[0];
+  }
+  return null;
+}
+
 /** «3,95 km · 23:00 · 5:49 /km · FC 144/169» */
 export function lineaActividad(a) {
   const p = [];

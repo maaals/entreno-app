@@ -146,6 +146,12 @@ export function fasesCarrera(b) {
       }
     }
   });
+  // Objetivo por distancia: el último tramo de trote no acaba por tiempo, sino cuando el reloj marca los km
+  // (se cierra con «Ya llevo X km», que es un salto de fase). `previsto` es la duración estimada.
+  if (b.distancia_km > 0) {
+    const ult = fases.filter((f) => f.tipo === 'trabajo').pop();
+    if (ult) Object.assign(ult, { abierta: true, objetivo_km: b.distancia_km, previsto: ult.dur, dur: Math.max(ult.dur * 3, 4 * 3600) });
+  }
   if (b.vuelta_calma_s > 0) fases.push({ tipo: 'calma', nombre: 'Vuelta a la calma', dur: b.vuelta_calma_s });
   return fases;
 }
